@@ -1,0 +1,8 @@
+{
+  "appId": "ir.zarinmasse.mineinventory",
+  "appName": "انبار زرین ماسه",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
