@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -79,7 +80,7 @@ const PORT = Number(process.env.PORT || 8091);
 const HOST = process.env.HOST || '0.0.0.0';
 const COOKIE = 'mine_inventory_session';
 const tokenOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' };
-const modules = ['dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings'];
+const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings'];
 const allActions = ['read','create','update','delete','approve'];
 const policy = {
   manager: Object.fromEntries(modules.map(m => [m, allActions])),
@@ -209,7 +210,7 @@ app.post('/api/data/:module', auth, (req, res, next) => {
   permit(req.params.module,'create')(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
-    const id = String(req.body.id || crypto.randomUUID());
+    const id = String(req.body.id || randomUUID());
     if (id.length > 100) return res.status(400).json({ error: 'شناسه نامعتبر است.' });
     db.prepare('INSERT INTO records(id,module,data_json,created_by,updated_by) VALUES(?,?,?,?,?)')
       .run(id,req.params.module,JSON.stringify(data),req.user.id,req.user.id);
@@ -245,11 +246,9 @@ app.get('/api/audit', auth, permit('settings','read'), (req,res) => {
 
 const dist = path.join(root,'dist');
 if (fs.existsSync(dist)) {
-  app.use(express.static(dist));
-  app.get('*', (req,res,next) => {
-    if (req.path.startsWith('/api/')) return next();
-    res.sendFile(path.join(dist,'index.html'));
-  });
+  app.use('/Mine-Inventory', express.static(dist));
+  app.get('/Mine-Inventory/{*splat}', (_req,res) => res.sendFile(path.join(dist,'index.html')));
+  app.get('/', (_req,res) => res.redirect('/Mine-Inventory/'));
 }
 app.use((err, _req, res, _next) => {
   console.error(err);
