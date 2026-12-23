@@ -1,52 +1,8 @@
-import './style.css'
-
-const menu = [
-  ['▦','داشبورد مدیریت',true],['▤','اطلاعات کالاها'],['▥','مدیریت انبارها'],
-  ['⇧','رسید ورود کالا'],['⇩','حواله خروج کالا'],['⇄','انتقال بین انبارها'],
-  ['☷','درخواست کالا'],['⚙','ماشین‌آلات و تجهیزات'],['◷','قطعات مستعمل'],
-  ['▣','انبارگردانی'],['▥','گزارش‌ها و تحلیل‌ها'],['◈','ارزش موجودی'],
-  ['♙','کاربران و دسترسی‌ها'],['◴','سوابق و تغییرات'],['⚙','تنظیمات']
-]
-const warehouses = [
-  ['01','روغن، گریس و فیلتر','روغن موتور، هیدرولیک، فیلترها','۲۸۶','۱۸'],
-  ['02','سوخت','گازوئیل و سوخت مصرفی','۴','۲'],
-  ['03','ابزارآلات، برق و تأسیسات','ابزار، کابل و تجهیزات تأسیساتی','۴۵۸','۳۲'],
-  ['04','قطعات سنگ‌شکن','قطعات خطوط خردایش و نوار نقاله','۱۹۴','۱۱'],
-  ['05','قطعات مستعمل','قطعات برگشتی و تعمیرشدنی','۷۶','۹']
-]
-const rows = [
- ['1405/09/30','رسید','RC-1405-0286','روغن هیدرولیک ۶۸','انبار روغن','۱۲۰ لیتر','تأییدشده'],
- ['1405/09/30','حواله','IS-1405-0412','فیلتر روغن موتور','انبار روغن','۶ عدد','تأییدشده'],
- ['1405/09/29','انتقال','TR-1405-0068','الکتروموتور ۱۵ کیلووات','قطعات سنگ‌شکن','۱ دستگاه','در انتظار'],
- ['1405/09/29','رسید','RC-1405-0285','گریس نسوز','انبار روغن','۴۰ کیلوگرم','تأییدشده'],
- ['1405/09/28','حواله','IS-1405-0411','تسمه صنعتی','قطعات سنگ‌شکن','۳ عدد','تأییدشده']
-]
-document.querySelector('#app').innerHTML = `
-<div class="shell">
-  <aside class="sidebar">
-    <div class="brand"><div class="brand-mark">ز</div><div><b>زرین ماسه</b><small>سامانه مدیریت انبار</small></div></div>
-    <div class="side-caption">منوی اصلی</div>
-    <nav>${menu.map(([ic,label,active])=>`<a class="${active?'active':''}" href="#"><span class="nav-ico">${ic}</span><span>${label}</span>${active?'<i></i>':''}</a>`).join('')}</nav>
-    <div class="side-bottom"><span class="online-dot"></span> سامانه آماده به کار <small>نسخه نمایشی داشبورد</small></div>
-  </aside>
-  <main class="main">
-    <header class="topbar"><div><div class="crumb">سامانه انبارداری <span>/</span> داشبورد</div><h1>داشبورد مدیریت انبار</h1></div><div class="top-actions"><div class="datebox"><small>امروز</small><b>چهارشنبه، ۳ دی ۱۴۰۵</b></div><button class="icon-btn" aria-label="اعلان‌ها">♧<em></em></button><div class="profile"><div class="avatar">م</div><div><b>مدیر سیستم</b><small>مدیر معدن</small></div><span>⌄</span></div></div></header>
-    <section class="welcome"><div><div class="eyebrow">شرکت تعاونی و معدنی زرین ماسه</div><h2>نمای کلی وضعیت انبارها</h2><p>خلاصه وضعیت موجودی و گردش اسناد پنج انبار معدن</p></div><div class="welcome-meta"><span>● وضعیت سامانه: آماده</span><span>آخرین بروزرسانی: ۱۰:۴۲</span></div></section>
-    <section class="stats">
-      <article class="stat"><div class="stat-head"><span>تعداد اقلام فعال</span><b class="stat-icon">▤</b></div><strong>۱٬۲۸۶</strong><small>کالای تعریف‌شده در سامانه</small></article>
-      <article class="stat"><div class="stat-head"><span>ارزش کل موجودی</span><b class="stat-icon">◈</b></div><strong>۱۲٫۸ <small>میلیارد ریال</small></strong><small>بر اساس بهای ثبت‌شده</small></article>
-      <article class="stat warning"><div class="stat-head"><span>نیازمند تأمین</span><b class="stat-icon">⚑</b></div><strong>۲۴</strong><small>قلم پایین‌تر از حداقل موجودی</small></article>
-      <article class="stat"><div class="stat-head"><span>اسناد در انتظار</span><b class="stat-icon">◷</b></div><strong>۰۷</strong><small>نیازمند بررسی و تأیید</small></article>
-    </section>
-    <section class="content-grid">
-      <article class="panel warehouse-panel"><div class="panel-title"><div><h3>وضعیت انبارها</h3><p>نمای کلی موجودی به تفکیک محل نگهداری</p></div><button class="plain-btn">مشاهده همه ←</button></div>
-        <table class="warehouse-table"><thead><tr><th>کد</th><th>عنوان انبار</th><th>تعداد اقلام</th><th>هشدار موجودی</th><th>وضعیت</th></tr></thead><tbody>
-        ${warehouses.map(w=>`<tr><td class="code">${w[0]}</td><td><b>${w[1]}</b><small>${w[2]}</small></td><td>${w[3]}</td><td><span class="alert-num">${w[4]}</span></td><td><span class="status good">فعال</span></td></tr>`).join('')}
-        </tbody></table>
-      </article>
-      <article class="panel chart-panel"><div class="panel-title"><div><h3>ترکیب موجودی انبارها</h3><p>سهم اقلام ثبت‌شده</p></div><button class="more">•••</button></div><div class="donut-wrap"><div class="donut"><div><b>۱٬۲۸۶</b><small>کل اقلام</small></div></div></div><div class="legend"><span><i class="c1"></i>روغن و فیلتر <b>۲۲٪</b></span><span><i class="c2"></i>سوخت <b>۱۲٪</b></span><span><i class="c3"></i>ابزار و تأسیسات <b>۳۱٪</b></span><span><i class="c4"></i>قطعات سنگ‌شکن <b>۲۴٪</b></span><span><i class="c5"></i>مستعمل <b>۱۱٪</b></span></div></article>
-    </section>
-    <section class="panel transactions"><div class="panel-title"><div><h3>آخرین گردش اسناد</h3><p>فهرست آخرین رویدادهای ثبت‌شده در انبارها</p></div><button class="plain-btn">نمایش آرشیو اسناد ←</button></div><div class="table-scroll"><table><thead><tr><th>تاریخ</th><th>نوع سند</th><th>شماره سند</th><th>شرح کالا</th><th>انبار</th><th>مقدار</th><th>وضعیت</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td><span class="type ${r[1]==='رسید'?'receipt':r[1]==='حواله'?'issue':'transfer'}">${r[1]}</span></td><td class="code">${r[2]}</td><td><b>${r[3]}</b></td><td>${r[4]}</td><td>${r[5]}</td><td><span class="status ${r[6]==='تأییدشده'?'good':'pending'}">${r[6]}</span></td></tr>`).join('')}</tbody></table></div></section>
-    <footer><span>© شرکت تعاونی و معدنی زرین ماسه</span><span>داشبورد نمایشی · نسخه ۰.۱.۰</span><span>طراحی رابط کاربری دسکتاپ</span></footer>
-  </main>
-</div>`
+import './style.css';
+const menu=[['⌂','داشبورد'],['▣','کالاها'],['▤','انبارها'],['♧','رسید انبار'],['➜','حواله خروج'],['⇄','انتقال بین انبارها'],['▤','درخواست کالا'],['⚒','ماشین‌آلات'],['◉','سوخت و روغن'],['▣','انبارگردانی'],['▧','گزارش‌ها'],['♙','کاربران'],['⚙','تنظیمات']];
+const stores=[['انبار روغن، گریس و فیلتر','۵۴۳','۶٬۸۷۰٬۰۰۰٬۰۰۰','۴۲','۱۴۰۴/۰۹/۲۲ ۱۳:۴۰'],['انبار سوخت','۳۲۱','۵٬۱۲۰٬۰۰۰٬۰۰۰','۲۸','۱۴۰۴/۰۹/۲۲ ۱۱:۲۰'],['انبار ابزارآلات، برق و تأسیسات','۷۸۷','۴٬۳۶۰٬۰۰۰٬۰۰۰','۶۱','۱۴۰۴/۰۹/۲۱ ۱۶:۱۰'],['انبار قطعات سنگ‌شکن','۶۶۴','۵٬۹۰۰٬۰۰۰٬۰۰۰','۳۷','۱۴۰۴/۰۹/۲۲ ۱۴:۵۵'],['انبار قطعات مستعمل','۴۱۲','۳٬۲۳۰٬۰۰۰٬۰۰۰','۱۲','۱۴۰۴/۰۹/۲۱ ۱۵:۳۰']];
+const docs=[['R-14040922-001','رسید خرید','انبار روغن، گریس و فیلتر','۱۴۰۴/۰۹/۲۲','حسینی','تأیید شده'],['E-14040922-045','حواله خروج','انبار قطعات سنگ‌شکن','۱۴۰۴/۰۹/۲۲','احمدی','تأیید شده'],['T-14040921-003','انتقال بین انبارها','از سوخت به ابزارآلات','۱۴۰۴/۰۹/۲۱','موسوی','تأیید شده'],['R-14040921-002','رسید خرید','انبار سوخت','۱۴۰۴/۰۹/۲۱','حسینی','تأیید شده'],['Q-14040920-017','درخواست کالا','انبار ابزارآلات','۱۴۰۴/۰۹/۲۰','رضایی','در انتظار تأیید']];
+const menuHTML=menu.map((m,i)=>'<a class="'+(i===0?'selected':'')+'" href="#"><span>'+m[0]+'</span>'+m[1]+'</a>').join('');
+const storeRows=stores.map(s=>'<tr><td>'+s[0]+'</td><td>'+s[1]+'</td><td>'+s[2]+'</td><td class="danger">'+s[3]+'</td><td>'+s[4]+'</td></tr>').join('');
+const docRows=docs.map(d=>'<tr><td>'+d[0]+'</td><td>'+d[1]+'</td><td>'+d[2]+'</td><td>'+d[3]+'</td><td>'+d[4]+'</td><td><span class="pill '+(d[5]==='در انتظار تأیید'?'waiting':'')+'">'+d[5]+'</span></td></tr>').join('');
+document.querySelector('#app').innerHTML='<div class="app"><header class="topbar"><div class="profile"><div class="avatar">م</div><div><b>مهدی پناهی</b><small>مدیر سیستم</small></div><span>⌄</span></div><div class="bell">♟<i>۳</i></div><div class="date"><b>شنبه ۲۲ آذر ۱۴۰۴</b><small>ساعت: ۱۴:۳۰:۲۷</small></div><div class="brand"><strong>شرکت تعاونی و معدنی زرین ماسه</strong><svg viewBox="0 0 120 55"><path d="M4 48 34 12 48 29 66 3 115 48H4Z M34 12 42 23 48 29 M66 3 77 19 88 11 115 48 M17 48 34 28 46 48 M56 48 76 18 98 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg></div></header><div class="hero"><div class="hero-title"><span>▥</span> داشبورد مدیریت انبار</div></div><div class="body"><aside class="sidebar">'+menuHTML+'</aside><main class="content"><section class="filters"><button class="refresh">⟳ به‌روزرسانی</button><label>گروه کالا: <select><option>همه گروه‌ها</option></select></label><label>انبار: <select><option>همه انبارها</option></select></label><label>تا <input value="۱۴۰۴/۰۹/۲۲" readonly></label><label>بازه زمانی: <input value="۱۴۰۴/۰۹/۰۱" readonly></label></section><section class="grid"><div class="left"><article class="panel chart"><h3>ارزش موجودی هر انبار <span>▣</span></h3><div class="bars"><div><b>۶٫۸</b><i style="height:112px"></i><small>روغن، گریس<br>و فیلتر</small></div><div><b>۵٫۱</b><i style="height:86px"></i><small>سوخت</small></div><div><b>۴٫۳</b><i style="height:72px"></i><small>ابزارآلات و<br>تأسیسات</small></div><div><b>۵٫۹</b><i style="height:98px"></i><small>قطعات<br>سنگ‌شکن</small></div><div><b>۳٫۴</b><i style="height:58px"></i><small>قطعات<br>مستعمل</small></div></div><div class="axis">میلیارد ریال</div></article><article class="panel condition"><h3>وضعیت کالاها</h3><div class="pie-wrap"><div class="pie"><b>۷۵٪</b></div><div class="legend"><span><i class="green"></i>موجودی سالم</span><span><i class="yellow"></i>۱۵٪ کمبود</span><span><i class="red"></i>۱۰٪ زیر حداقل</span></div></div></article><article class="panel activity"><h3>فعالیت‌های مهم امروز</h3><p><b>۱۴:۳۰</b> ثبت رسید خرید جدید <em>🛒</em></p><p><b>۱۳:۵۵</b> صدور حواله خروج <em>➜</em></p><p><b>۱۲:۴۰</b> تأیید درخواست کالا <em>☑</em></p><p><b>۱۰:۱۵</b> ثبت انبارگردانی <em>▣</em></p></article></div><div class="right"><section class="stats"><article><span>تعداد اقلام</span><b>۲٬۸۷۷</b><i>▤</i></article><article><span>ارزش کل موجودی</span><b>۲۵٬۴۸۰٬۰۰۰٬۰۰۰</b><small>ریال</small><i>▥</i></article><article><span>اقلام زیر حداقل</span><b class="danger">۲۲۷</b><i>⚠</i></article><article><span>مجموع خرید دوره</span><b>۱۲٬۷۵۰٬۰۰۰٬۰۰۰</b><small>ریال</small><i>🛒</i></article><article><span>مجموع خروج دوره</span><b>۱۱٬۹۲۰٬۰۰۰٬۰۰۰</b><small>ریال</small><i>⇥</i></article></section><article class="panel store"><h3>وضعیت موجودی انبارها <span>⌂</span></h3><table><thead><tr><th>نام انبار</th><th>تعداد اقلام</th><th>ارزش موجودی (ریال)</th><th>اقلام زیر حداقل</th><th>آخرین گردش</th></tr></thead><tbody>'+storeRows+'</tbody></table></article><article class="panel documents"><h3>آخرین گردش اسناد <span>☷</span></h3><table><thead><tr><th>شماره سند</th><th>نوع سند</th><th>انبار</th><th>تاریخ</th><th>ثبت‌کننده</th><th>وضعیت</th></tr></thead><tbody>'+docRows+'</tbody></table></article><article class="panel alerts"><h3>هشدارهای موجودی کالا <span>⚠</span></h3><table><thead><tr><th>نام کالا</th><th>گروه</th><th>انبار</th><th>موجودی فعلی</th><th>حداقل مجاز</th><th>وضعیت</th></tr></thead><tbody><tr><td>فیلتر روغن موتور ۶۰۰</td><td>فیلترها</td><td>انبار روغن، گریس و فیلتر</td><td>۵ عدد</td><td>۲۰ عدد</td><td><span class="pill low">کمبود</span></td></tr><tr><td>تسمه نقاله سنگ‌شکن</td><td>تسمه و شیلنگ</td><td>قطعات سنگ‌شکن</td><td>۳ متر</td><td>۱۰ متر</td><td><span class="pill low">زیر حداقل</span></td></tr></tbody></table></article></div></section></main></div><footer class="status"><span><i></i> اتصال به سرور: برقرار</span><span>▤ &nbsp; سامانه انبارداری زرین ماسه</span><span>◈ &nbsp; آخرین پشتیبان‌گیری: امروز</span><b>مدیریت هوشمند، موجودی مطمئن</b></footer></div>';
