@@ -1,0 +1,258 @@
+import 'dotenv/config';
+import express from 'express';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
+const dataDir = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
+fs.mkdirSync(dataDir, { recursive: true });
+
+const required = ['JWT_SECRET', 'BOOTSTRAP_ADMIN_USERNAME', 'BOOTSTRAP_ADMIN_PASSWORD'];
+for (const key of required) {
+  if (!process.env[key] || process.env[key].length < (key === 'BOOTSTRAP_ADMIN_PASSWORD' ? 12 : 1)) {
+    throw new Error(`Missing or too short environment variable: ${key}`);
+  }
+}
+if (process.env.JWT_SECRET.length < 32) throw new Error('JWT_SECRET must contain at least 32 characters.');
+
+const db = new Database(path.join(dataDir, 'mine-inventory.sqlite'));
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  full_name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL CHECK(role IN ('manager','accountant','storekeeper')),
+  password_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  must_change_password INTEGER NOT NULL DEFAULT 1 CHECK(must_change_password IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS records (
+  id TEXT PRIMARY KEY,
+  module TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  updated_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_records_module_updated ON records(module, updated_at DESC);
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES users(id),
+  username TEXT NOT NULL,
+  action TEXT NOT NULL,
+  module TEXT NOT NULL,
+  record_id TEXT,
+  details TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+`);
+
+const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
+if (userCount === 0) {
+  const hash = bcrypt.hashSync(process.env.BOOTSTRAP_ADMIN_PASSWORD, 12);
+  db.prepare('INSERT INTO users(username,full_name,role,password_hash,must_change_password) VALUES(?,?,\'manager\',?,1)')
+    .run(process.env.BOOTSTRAP_ADMIN_USERNAME, 'مدیر معدن', hash);
+  console.log('Initial manager account created. Change its password after first login.');
+}
+
+const app = express();
+app.disable('x-powered-by');
+app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
+app.use(express.json({ limit: '2mb' }));
+app.use(cookieParser());
+
+const PORT = Number(process.env.PORT || 8091);
+const HOST = process.env.HOST || '0.0.0.0';
+const COOKIE = 'mine_inventory_session';
+const tokenOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' };
+const modules = ['dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings'];
+const allActions = ['read','create','update','delete','approve'];
+const policy = {
+  manager: Object.fromEntries(modules.map(m => [m, allActions])),
+  accountant: Object.fromEntries(modules.map(m => [m, ['read']])),
+  storekeeper: Object.fromEntries(modules.filter(m => !['settings'].includes(m)).map(m => [m, ['read','create','update','delete','approve']]))
+};
+policy.accountant.users = ['read'];
+
+function audit(user, action, module, recordId = null, details = '') {
+  db.prepare('INSERT INTO audit_logs(user_id,username,action,module,record_id,details) VALUES(?,?,?,?,?,?)')
+    .run(user?.id ?? null, user?.username ?? 'system', action, module, recordId, String(details).slice(0, 1000));
+}
+function safeUser(row) {
+  return { id: row.id, username: row.username, fullName: row.full_name, phone: row.phone, role: row.role,
+    active: Boolean(row.active), mustChangePassword: Boolean(row.must_change_password) };
+}
+function auth(req, res, next) {
+  const token = req.cookies[COOKIE];
+  if (!token) return res.status(401).json({ error: 'ورود به سامانه لازم است.' });
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const user = db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(payload.sub);
+    if (!user) return res.status(401).json({ error: 'حساب کاربری فعال نیست.' });
+    req.user = safeUser(user);
+    next();
+  } catch {
+    res.clearCookie(COOKIE, tokenOptions);
+    return res.status(401).json({ error: 'نشست ورود معتبر نیست؛ دوباره وارد شوید.' });
+  }
+}
+function permit(module, action) {
+  return (req, res, next) => {
+    if (!(policy[req.user.role]?.[module] || []).includes(action)) {
+      return res.status(403).json({ error: 'برای این عملیات دسترسی ندارید.' });
+    }
+    next();
+  };
+}
+app.use('/api', (req, res, next) => {
+  const origin = req.get('origin');
+  if (origin) {
+    const expected = process.env.APP_ORIGIN || `${req.protocol}://${req.get('host')}`;
+    if (origin !== expected) return res.status(403).json({ error: 'درخواست از مبدأ نامعتبر رد شد.' });
+  }
+  next();
+});
+app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'mine-inventory', database: 'connected' }));
+
+app.post('/api/auth/login', (req, res) => {
+  const { username, password } = req.body || {};
+  if (typeof username !== 'string' || typeof password !== 'string' || username.length > 80 || password.length > 200) {
+    return res.status(400).json({ error: 'نام کاربری یا رمز عبور نامعتبر است.' });
+  }
+  const row = db.prepare('SELECT * FROM users WHERE username=? AND active=1').get(username.trim());
+  if (!row || !bcrypt.compareSync(password, row.password_hash)) {
+    audit(null, 'login_failed', 'auth', null, username.trim());
+    return res.status(401).json({ error: 'نام کاربری یا رمز عبور اشتباه است.' });
+  }
+  const token = jwt.sign({ sub: row.id, role: row.role }, process.env.JWT_SECRET, { expiresIn: '8h', issuer: 'mine-inventory' });
+  res.cookie(COOKIE, token, { ...tokenOptions, maxAge: 8 * 60 * 60 * 1000 });
+  audit(safeUser(row), 'login', 'auth');
+  res.json({ user: safeUser(row), permissions: policy[row.role] });
+});
+app.post('/api/auth/logout', auth, (req, res) => {
+  audit(req.user, 'logout', 'auth');
+  res.clearCookie(COOKIE, tokenOptions);
+  res.json({ ok: true });
+});
+app.get('/api/auth/me', auth, (req, res) => res.json({ user: req.user, permissions: policy[req.user.role] }));
+app.post('/api/auth/change-password', auth, (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || newPassword.length < 12 || newPassword.length > 200) {
+    return res.status(400).json({ error: 'رمز جدید باید حداقل ۱۲ نویسه داشته باشد.' });
+  }
+  const row = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
+  if (!bcrypt.compareSync(currentPassword, row.password_hash)) return res.status(400).json({ error: 'رمز فعلی صحیح نیست.' });
+  db.prepare('UPDATE users SET password_hash=?,must_change_password=0,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+    .run(bcrypt.hashSync(newPassword, 12), req.user.id);
+  audit(req.user, 'change_password', 'users');
+  res.clearCookie(COOKIE, tokenOptions);
+  res.json({ ok: true, message: 'رمز تغییر کرد؛ دوباره وارد شوید.' });
+});
+
+app.get('/api/users', auth, permit('users','read'), (_req, res) => {
+  const rows = db.prepare('SELECT * FROM users ORDER BY id').all();
+  res.json(rows.map(safeUser));
+});
+app.post('/api/users', auth, permit('users','create'), (req, res) => {
+  const { username, fullName, phone = '', role, password } = req.body || {};
+  if (![username,fullName,password].every(x => typeof x === 'string' && x.trim()) ||
+      !['manager','accountant','storekeeper'].includes(role) || password.length < 12) {
+    return res.status(400).json({ error: 'اطلاعات کاربر یا رمز عبور معتبر نیست.' });
+  }
+  try {
+    const result = db.prepare('INSERT INTO users(username,full_name,phone,role,password_hash) VALUES(?,?,?,?,?)')
+      .run(username.trim(), fullName.trim(), String(phone).slice(0,40), role, bcrypt.hashSync(password,12));
+    audit(req.user,'create_user','users',String(result.lastInsertRowid),username.trim());
+    res.status(201).json(safeUser(db.prepare('SELECT * FROM users WHERE id=?').get(result.lastInsertRowid)));
+  } catch (e) {
+    if (String(e.code).includes('CONSTRAINT')) return res.status(409).json({ error: 'این نام کاربری قبلاً ثبت شده است.' });
+    throw e;
+  }
+});
+app.patch('/api/users/:id', auth, permit('users','update'), (req, res) => {
+  const id = Number(req.params.id), current = db.prepare('SELECT * FROM users WHERE id=?').get(id);
+  if (!current) return res.status(404).json({ error: 'کاربر پیدا نشد.' });
+  const { fullName = current.full_name, phone = current.phone, role = current.role, active = Boolean(current.active) } = req.body || {};
+  if (!['manager','accountant','storekeeper'].includes(role) || typeof fullName !== 'string' || typeof active !== 'boolean') return res.status(400).json({ error: 'اطلاعات نامعتبر است.' });
+  if (id === req.user.id && (!active || role !== 'manager')) return res.status(400).json({ error: 'نمی‌توانید دسترسی حساب مدیر خودتان را حذف کنید.' });
+  if (current.role === 'manager' && (role !== 'manager' || !active) && db.prepare("SELECT COUNT(*) n FROM users WHERE role='manager' AND active=1").get().n < 2)
+    return res.status(400).json({ error: 'حداقل یک مدیر فعال باید باقی بماند.' });
+  db.prepare('UPDATE users SET full_name=?,phone=?,role=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+    .run(fullName.trim(),String(phone).slice(0,40),role,active?1:0,id);
+  audit(req.user,'update_user','users',String(id),`role=${role};active=${active}`);
+  res.json(safeUser(db.prepare('SELECT * FROM users WHERE id=?').get(id)));
+});
+
+app.get('/api/data/:module', auth, (req, res, next) => {
+  if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
+  return permit(req.params.module,'read')(req,res,() => {
+    const rows = db.prepare('SELECT id,data_json,created_at,updated_at FROM records WHERE module=? ORDER BY updated_at DESC').all(req.params.module);
+    res.json(rows.map(row => ({ id: row.id, ...JSON.parse(row.data_json), _createdAt: row.created_at, _updatedAt: row.updated_at })));
+  });
+});
+app.post('/api/data/:module', auth, (req, res, next) => {
+  if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
+  permit(req.params.module,'create')(req,res,() => {
+    const data = req.body?.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
+    const id = String(req.body.id || crypto.randomUUID());
+    if (id.length > 100) return res.status(400).json({ error: 'شناسه نامعتبر است.' });
+    db.prepare('INSERT INTO records(id,module,data_json,created_by,updated_by) VALUES(?,?,?,?,?)')
+      .run(id,req.params.module,JSON.stringify(data),req.user.id,req.user.id);
+    audit(req.user,'create',req.params.module,id);
+    res.status(201).json({ id, ...data });
+  });
+});
+app.put('/api/data/:module/:id', auth, (req, res, next) => {
+  if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
+  permit(req.params.module,'update')(req,res,() => {
+    const data = req.body?.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
+    const result = db.prepare('UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE module=? AND id=?')
+      .run(JSON.stringify(data),req.user.id,req.params.module,req.params.id);
+    if (!result.changes) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
+    audit(req.user,'update',req.params.module,req.params.id);
+    res.json({ id:req.params.id, ...data });
+  });
+});
+app.delete('/api/data/:module/:id', auth, (req, res, next) => {
+  if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
+  permit(req.params.module,'delete')(req,res,() => {
+    const result = db.prepare('DELETE FROM records WHERE module=? AND id=?').run(req.params.module,req.params.id);
+    if (!result.changes) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
+    audit(req.user,'delete',req.params.module,req.params.id);
+    res.json({ ok:true });
+  });
+});
+app.get('/api/audit', auth, permit('settings','read'), (req,res) => {
+  const rows = db.prepare('SELECT username,action,module,record_id,details,created_at FROM audit_logs ORDER BY id DESC LIMIT 500').all();
+  res.json(rows);
+});
+
+const dist = path.join(root,'dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get('*', (req,res,next) => {
+    if (req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(dist,'index.html'));
+  });
+}
+app.use((err, _req, res, _next) => {
+  console.error(err);
+  res.status(500).json({ error: 'خطای داخلی سرور رخ داد.' });
+});
+app.listen(PORT,HOST,() => console.log(`Mine Inventory server listening on http://${HOST}:${PORT}`));
