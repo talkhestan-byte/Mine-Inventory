@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import Database from 'better-sqlite3';
+import rateLimit from 'express-rate-limit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -129,7 +130,8 @@ app.use('/api', (req, res, next) => {
 });
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'mine-inventory', database: 'connected' }));
 
-app.post('/api/auth/login', (req, res) => {
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'تعداد تلاش‌های ورود بیش از حد است؛ کمی بعد دوباره تلاش کنید.' } });
+app.post('/api/auth/login', loginLimiter, (req, res) => {
   const { username, password } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string' || username.length > 80 || password.length > 200) {
     return res.status(400).json({ error: 'نام کاربری یا رمز عبور نامعتبر است.' });
