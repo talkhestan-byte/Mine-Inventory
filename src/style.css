@@ -42,3 +42,8 @@
 }
 .brand{color:#e8bd54;text-shadow:0 1px 0 #fff0b0,0 2px 3px #000,0 0 12px rgba(230,176,45,.28)}
 .brand svg{filter:drop-shadow(0 1px 2px #000)}
+
+.topbar{background:#030303!important;padding:0 12px!important;height:104px!important;border-bottom:2px solid #b98b24!important;box-shadow:inset 0 0 24px rgba(255,190,40,.12),0 3px 12px #0008!important}
+.brand{margin-right:auto!important;width:min(620px,58vw)!important;height:94px!important;display:flex!important;align-items:center!important;justify-content:flex-end!important;color:transparent!important}
+.brand img{display:block;width:100%;height:90px;object-fit:contain;object-position:right center}
+@media(max-width:700px){.topbar{height:78px!important}.brand{height:70px!important;width:54vw!important}.brand img{height:68px}}
