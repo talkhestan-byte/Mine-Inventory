@@ -6,3 +6,11 @@
 .grid{grid-template-columns:minmax(190px,28%) minmax(0,1fr)}
 .left{display:flex;flex-direction:column}
 @media(max-width:1100px){.grid{grid-template-columns:minmax(180px,28%) minmax(0,1fr)}.left{display:flex;flex-direction:column}.activity{grid-column:auto}.content{overflow-x:auto}}
+
+/* Match the reference's column order: charts/activity left, operational tables right. */
+.grid{direction:ltr}
+.grid>.left,.grid>.right{direction:rtl}
+/* Reference filter bar places refresh at far left and date/store filters to its right. */
+.filters{direction:ltr}
+.filters label{direction:rtl}
+.filters .refresh{margin-left:0;margin-right:auto}
