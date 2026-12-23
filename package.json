@@ -8,14 +8,26 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "cap:sync": "npm run build && cap sync",
-    "android": "cap open android"
+    "android": "cap open android",
+    "server": "node server/index.js",
+    "server:dev": "node --watch server/index.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
-    "@capacitor/core": "^7.4.3"
+    "@capacitor/core": "^7.4.3",
+    "better-sqlite3": "^12.2.0",
+    "bcryptjs": "^3.0.2",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",
     "vite": "^6.4.1"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
