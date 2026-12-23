@@ -1,0 +1,32 @@
+const API_BASE = '/api';
+
+async function request(path, options = {}) {
+  const response = await fetch(API_BASE + path, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(payload.error || `خطای سرور (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+export const api = {
+  health: () => request('/health'),
+  login: (username, password) => request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  logout: () => request('/auth/logout', { method: 'POST', body: '{}' }),
+  me: () => request('/auth/me'),
+  changePassword: (currentPassword, newPassword) => request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
+  users: () => request('/users'),
+  createUser: data => request('/users', { method: 'POST', body: JSON.stringify(data) }),
+  updateUser: (id, data) => request('/users/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) }),
+  list: module => request('/data/' + encodeURIComponent(module)),
+  create: (module, id, data) => request('/data/' + encodeURIComponent(module), { method: 'POST', body: JSON.stringify({ id, data }) }),
+  update: (module, id, data) => request('/data/' + encodeURIComponent(module) + '/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ data }) }),
+  remove: (module, id) => request('/data/' + encodeURIComponent(module) + '/' + encodeURIComponent(id), { method: 'DELETE' }),
+  audit: () => request('/audit')
+};
