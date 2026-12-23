@@ -1,4 +1,5 @@
 import './style.css';
+import { api } from './api.js';
 const menu=[['⌂','داشبورد'],['▣','کالاها'],['▤','انبارها'],['♧','رسید انبار'],['➜','حواله خروج'],['⇄','انتقال بین انبارها'],['▤','درخواست کالا'],['⚒','ماشین‌آلات'],['◉','سوخت و روغن'],['▣','انبارگردانی'],['▧','گزارش‌ها'],['♙','کاربران'],['⚙','تنظیمات']];
 const stores=[];
 const docs=[];
@@ -373,3 +374,80 @@ document.addEventListener('click',event=>{
  }
  const toggle=event.target.closest('[data-acc-toggle]');if(toggle){const u=roleState.users.find(x=>x.id===toggle.dataset.accToggle);if(u){u.active=!u.active;roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:u.active?'فعال‌سازی حساب':'غیرفعال‌سازی حساب',user:'مدیر سیستم',detail:u.username});renderUserAdministration('users');}}
 });
+
+
+/* Central-server sign-in gate. GitHub Pages remains a non-operational visual preview. */
+const centralServerMode = location.pathname.startsWith('/Mine-Inventory/') && !location.hostname.endsWith('github.io');
+let centralSession = null;
+let centralPermissions = {};
+const authStyle = document.createElement('style');
+authStyle.textContent = ".central-auth{position:fixed;inset:0;z-index:99999;background:#10251fd9;display:grid;place-items:center;padding:18px;direction:rtl}.central-auth-card{width:min(420px,100%);background:#fff;border:1px solid #c7ad68;border-radius:14px;padding:24px;box-shadow:0 20px 70px #0006;color:#23372e}.central-auth-card h2{margin:0 0 8px;color:#174b3b;font-size:20px}.central-auth-card p{color:#66766d;font-size:12px;line-height:1.9}.central-auth-card label{display:block;font-size:12px;margin:12px 0 5px}.central-auth-card input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #cbd5cc;border-radius:7px;font:inherit}.central-auth-card button{width:100%;margin-top:16px;padding:12px;border:1px solid #b89a50;border-radius:7px;background:linear-gradient(#1b604d,#0c3e31);color:white;font:inherit;cursor:pointer}.central-auth-error{color:#a52c2c!important;min-height:20px}.central-auth-user{position:fixed;z-index:1000;left:14px;top:14px;background:#174b3b;color:white;padding:7px 10px;border-radius:7px;font-size:11px;direction:rtl}";
+document.head.appendChild(authStyle);
+function showCentralLogin(message='') {
+  document.querySelector('.central-auth')?.remove();
+  const layer=document.createElement('div');layer.className='central-auth';
+  layer.innerHTML='<form class="central-auth-card"><h2>ورود به سامانه انبارداری</h2><p>برای دسترسی به اطلاعات مرکزی معدن، نام کاربری و رمز عبور خود را وارد کنید.</p><label for="central-username">نام کاربری</label><input id="central-username" name="username" autocomplete="username" required><label for="central-password">رمز عبور</label><input id="central-password" name="password" type="password" autocomplete="current-password" required><p class="central-auth-error">'+invEscape(message)+'</p><button type="submit">ورود امن به سامانه</button></form>';
+  layer.addEventListener('submit',async e=>{
+    e.preventDefault();
+    const button=layer.querySelector('button');button.disabled=true;button.textContent='در حال بررسی...';
+    try {
+      const result=await api.login(layer.querySelector('#central-username').value.trim(),layer.querySelector('#central-password').value);
+      centralSession=result.user;centralPermissions=result.permissions||{};
+      layer.remove();await loadCentralUsers();
+      showCentralSession();
+      if(result.user.mustChangePassword) showPasswordChange(true);
+    } catch(error) {
+      layer.querySelector('.central-auth-error').textContent=error.message;
+      button.disabled=false;button.textContent='ورود امن به سامانه';
+    }
+  });
+  document.body.appendChild(layer);
+  layer.querySelector('input')?.focus();
+}
+function showCentralSession() {
+  document.querySelector('.central-auth-user')?.remove();
+  const tag=document.createElement('div');tag.className='central-auth-user';
+  tag.textContent=(centralSession?.fullName||centralSession?.username||'کاربر')+' | '+(centralSession?.role==='manager'?'مدیر معدن':centralSession?.role==='accountant'?'حسابدار':'انباردار');
+  document.body.appendChild(tag);
+}
+function showPasswordChange(required=false) {
+  const layer=document.createElement('div');layer.className='central-auth';
+  layer.innerHTML='<form class="central-auth-card"><h2>تغییر رمز عبور</h2><p>برای ادامه کار، رمز جدید با حداقل ۱۲ نویسه تعیین کنید.</p><label>رمز فعلی</label><input name="current" type="password" required autocomplete="current-password"><label>رمز جدید</label><input name="next" type="password" minlength="12" required autocomplete="new-password"><p class="central-auth-error"></p><button type="submit">ثبت رمز جدید</button>'+(required?'':'<button type="button" class="central-cancel">انصراف</button>')+'</form>';
+  layer.addEventListener('submit',async e=>{
+    e.preventDefault();
+    const form=layer.querySelector('form');
+    try { await api.changePassword(form.current.value,form.next.value);layer.remove();centralSession.mustChangePassword=false;alert('رمز عبور تغییر کرد. لطفاً دوباره وارد شوید.');await api.logout();centralSession=null;showCentralLogin(); }
+    catch(error){form.querySelector('.central-auth-error').textContent=error.message;}
+  });
+  layer.querySelector('.central-cancel')?.addEventListener('click',()=>layer.remove());
+  document.body.appendChild(layer);
+}
+async function loadCentralUsers() {
+  try {
+    const users=await api.users();
+    roleState.users=users.map(u=>({id:String(u.id),name:u.fullName,username:u.username,phone:u.phone,roleId:u.role,active:u.active}));
+  } catch(error) {
+    if(error.status!==403) console.error('Loading users failed:',error);
+  }
+}
+async function initializeCentralServer() {
+  if(!centralServerMode)return;
+  try {
+    await api.health();
+    try {
+      const session=await api.me();
+      centralSession=session.user;centralPermissions=session.permissions||{};
+      await loadCentralUsers();showCentralSession();
+      if(centralSession.mustChangePassword)showPasswordChange(true);
+    } catch(error) {
+      if(error.status===401)showCentralLogin();
+      else throw error;
+    }
+  } catch(error) {
+    const layer=document.createElement('div');layer.className='central-auth';
+    layer.innerHTML='<div class="central-auth-card"><h2>ارتباط با سرور برقرار نشد</h2><p>'+invEscape(error.message)+'<br>برنامه تا زمان اتصال به سرور مرکزی قفل می‌ماند تا اطلاعات اشتباهاً به‌صورت محلی ثبت نشوند.</p><button type="button">تلاش مجدد</button></div>';
+    layer.querySelector('button').addEventListener('click',()=>{layer.remove();initializeCentralServer();});
+    document.body.appendChild(layer);
+  }
+}
+if(centralServerMode) initializeCentralServer();
