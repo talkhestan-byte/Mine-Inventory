@@ -3,7 +3,7 @@ Set-Location $PSScriptRoot
 
 $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) { throw "Node.js 22 LTS (or newer compatible LTS) must be installed first." }
-$major = [int]((& node -p "process.versions.node.Split('.')[0]"))
+$major = [int]((& node -p "process.versions.node.split('.')[0]"))
 if ($major -lt 22) { throw "Please install Node.js 22 LTS or newer. Detected: $(& node --version)" }
 
 if (-not (Test-Path ".env")) {
