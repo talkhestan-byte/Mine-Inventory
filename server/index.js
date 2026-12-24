@@ -454,7 +454,7 @@ app.post('/api/backups', auth, async (req,res) => {
 app.get('/api/backups/:filename', auth, async (req,res) => {
   if(req.user.role!=='manager')return res.status(403).json({error:'دریافت نسخه پشتیبان فقط در اختیار مدیر معدن است.'});
   const filename=String(req.params.filename||'');
-  if(!/^mine-inventory-[0-9T-]+\\.sqlite$/.test(filename))return res.status(400).json({error:'نام فایل پشتیبان نامعتبر است.'});
+  if(!/^mine-inventory-[0-9TZ-]+\\.sqlite$/.test(filename))return res.status(400).json({error:'نام فایل پشتیبان نامعتبر است.'});
   const available=await listDatabaseBackups(backupDir);
   if(!available.some(item=>item.filename===filename))return res.status(404).json({error:'نسخه پشتیبان پیدا نشد.'});
   res.download(path.join(backupDir,filename),filename);
