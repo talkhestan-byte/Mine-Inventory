@@ -199,7 +199,19 @@ function validateStockDocumentWrite(req,res,next){
         return res.status(400).json({error:'تاریخ عملیات باید معتبر و به تقویم شمسی با قالب سال/ماه/روز باشد.'});
     }
   }
-    const hasTransaction=(sourceType,sourceId)=>Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType,String(sourceId)));
+    const hasTransaction=(sourceType,sourceId)=>{
+    if(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType,String(sourceId)))return true;
+    if(sourceType==='stocktake'){
+      const session=(incoming.stocktakeState?.sessions||[]).find(item=>String(item.id)===String(sourceId));
+      const previousSession=(current.stocktakeState?.sessions||[]).find(item=>String(item.id)===String(sourceId));
+      if(!session)return false;
+      const oldApplied=new Set((previousSession?.lines||[]).filter(line=>line.applied).map(line=>String(line.itemCode||line.code)));
+      const pending=(session.lines||[]).filter(line=>line.applied&&line.actual!==null&&!oldApplied.has(String(line.itemCode||line.code)));
+      const balances=getStockBalances(db);
+      return pending.length>0&&pending.every(line=>Math.abs(Number(line.actual)-Number(balances.find(item=>item.itemCode===String(line.itemCode||line.code)&&item.warehouse===session.store)?.balance||0))<1e-7);
+    }
+    return false;
+  };
   try{validateStockDocumentTransitions(incoming,current,hasTransaction);}
   catch(error){return res.status(error.status||409).json({error:error.message});}
   next();
@@ -491,8 +503,29 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   if (!['manager','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'ثبت گردش موجودی فقط در اختیار مدیر معدن و انباردار است.'});
   const allowedSources = ['receipt','issue','transfer','stocktake','machine_usage','fuel_usage','opening_balance','reversal'];
   if (!allowedSources.includes(req.body?.sourceType)) return res.status(400).json({error:'نوع گردش موجودی مجاز نیست.'});
-  if (['opening_balance','reversal'].includes(req.body.sourceType) && req.user.role !== 'manager')
-    return res.status(403).json({error:'ثبت مانده افتتاحیه یا سند اصلاحی فقط در اختیار مدیر معدن است.'});
+  if (['opening_balance','reversal','stocktake'].includes(req.body.sourceType) && req.user.role !== 'manager')
+    return res.status(403).json({error:'ثبت مانده افتتاحیه، سند اصلاحی و اعمال انبارگردانی فقط در اختیار مدیر معدن است.'});
+  if(req.body.sourceType==='stocktake'){
+    const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+    const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+    const session=(snapshot.stocktakeState?.sessions||[]).find(item=>String(item.id)===String(req.body.sourceId));
+    if(!session||session.status==='اصلاح‌شده'||String(session.no||'')!==String(req.body.documentNo||'')||String(session.date||'')!==String(req.body.date||''))
+      return res.status(409).json({error:'برگه انبارگردانی معتبر یا در وضعیت قابل اعمال نیست.'});
+    const balances=getStockBalances(db);
+    const expected=(session.lines||[]).filter(line=>!line.applied&&line.actual!==null&&line.actual!==undefined).flatMap(line=>{
+      const current=Number(balances.find(item=>item.itemCode===line.itemCode&&item.warehouse===session.store)?.balance||0);
+      const delta=Number(line.actual)-current;
+      return Math.abs(delta)<1e-7?[]:[{itemCode:line.itemCode,itemName:line.name,unit:line.unit,warehouse:session.store,direction:delta>0?'IN':'OUT',quantity:Math.abs(delta)}];
+    });
+    const actual=Array.isArray(req.body.lines)?req.body.lines:[];
+    const matches=expected.length===actual.length&&expected.every((line,index)=>{
+      const candidate=actual[index]||{};
+      return String(candidate.itemCode)===String(line.itemCode)&&String(candidate.itemName)===String(line.itemName)&&
+        String(candidate.unit)===String(line.unit)&&String(candidate.warehouse)===String(line.warehouse)&&
+        String(candidate.direction).toUpperCase()===line.direction&&Math.abs(Number(candidate.quantity)-line.quantity)<1e-8;
+    });
+    if(!matches)return res.status(409).json({error:'مقادیر اصلاح انبارگردانی با اختلاف واقعی دفتر گردش مطابقت ندارند.'});
+  }
   if(['receipt','issue','transfer'].includes(req.body.sourceType)){
     const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
     const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
