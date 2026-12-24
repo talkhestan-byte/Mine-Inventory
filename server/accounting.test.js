@@ -94,3 +94,24 @@ test('rejects overlapping fiscal periods',async()=>{
  assert.equal(overlap.code,409);
  db.close();
 });
+
+test('invoiced purchase receipt creates one balanced draft payable journal',async()=>{
+ const {db,call}=setup();
+ db.exec(`
+ CREATE TABLE suppliers(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+ CREATE TABLE purchase_orders(id TEXT PRIMARY KEY,number TEXT NOT NULL,supplier_id TEXT NOT NULL);
+ CREATE TABLE purchase_receipts(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,receipt_no TEXT NOT NULL,receipt_date TEXT NOT NULL,invoice_no TEXT NOT NULL,invoice_date TEXT NOT NULL,invoice_amount REAL NOT NULL);
+ INSERT INTO suppliers VALUES('SUP-1','تأمین‌کننده آزمایشی');
+ INSERT INTO purchase_orders VALUES('PO-1','PO-001','SUP-1');
+ INSERT INTO purchase_receipts VALUES('REC-1','PO-1','REC-001','۱۴۰۵/۰۱/۰۲','INV-001','۱۴۰۵/۰۱/۰۲',125000);
+ `);
+ await call('POST','/api/accounting/periods',{body:{id:'FY1405',title:'۱۴۰۵',startDate:'۱۴۰۵/۰۱/۰۱',endDate:'۱۴۰۵/۱۲/۲۹'}});
+ const first=await call('POST','/api/accounting/source-documents/purchase-receipts/:id/draft',{params:{id:'REC-1'}});
+ assert.equal(first.code,201);assert.equal(first.data.status,'draft');
+ const sums=db.prepare('SELECT SUM(debit) debit,SUM(credit) credit FROM acc_journal_lines WHERE journal_id=?').get(first.data.id);
+ assert.equal(sums.debit,125000);assert.equal(sums.credit,125000);
+ const duplicate=await call('POST','/api/accounting/source-documents/purchase-receipts/:id/draft',{params:{id:'REC-1'}});
+ assert.equal(duplicate.code,200);assert.equal(duplicate.data.id,first.data.id);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM acc_journals WHERE source_module='purchase-invoice'").get().n,1);
+ db.close();
+});
