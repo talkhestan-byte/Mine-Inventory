@@ -448,6 +448,37 @@ async function loadCentralUsers() {
     if(error.status!==403) console.error('Loading users failed:',error);
   }
 }
+let centralSnapshotReady=false;
+let centralSnapshotExists=false;
+let centralSnapshotQueue=Promise.resolve();
+function applyCentralSnapshot(snapshot){
+ if(!snapshot||typeof snapshot!=='object')return;
+ if(snapshot.masterState){masterState.items=Array.isArray(snapshot.masterState.items)?snapshot.masterState.items:[];masterState.groups=Array.isArray(snapshot.masterState.groups)?snapshot.masterState.groups:[];masterState.locations=Array.isArray(snapshot.masterState.locations)?snapshot.masterState.locations:[];}
+ if(snapshot.inventorySettings&&typeof snapshot.inventorySettings==='object')Object.assign(inventorySettings,snapshot.inventorySettings);
+ if(snapshot.inventoryDocState){inventoryDocState.receipt=Array.isArray(snapshot.inventoryDocState.receipt)?snapshot.inventoryDocState.receipt:[];inventoryDocState.issue=Array.isArray(snapshot.inventoryDocState.issue)?snapshot.inventoryDocState.issue:[];}
+ if(Array.isArray(snapshot.stockRequestState))stockRequestState.splice(0,stockRequestState.length,...snapshot.stockRequestState);
+ if(snapshot.machineState){machineState.machines=Array.isArray(snapshot.machineState.machines)?snapshot.machineState.machines:[];machineState.usage=Array.isArray(snapshot.machineState.usage)?snapshot.machineState.usage:[];}
+ if(snapshot.fuelOilState)fuelOilState.records=Array.isArray(snapshot.fuelOilState.records)?snapshot.fuelOilState.records:[];
+ if(snapshot.stocktakeState){stocktakeState.sessions=Array.isArray(snapshot.stocktakeState.sessions)?snapshot.stocktakeState.sessions:[];stocktakeState.activeId=snapshot.stocktakeState.activeId||null;}
+}
+function currentCentralSnapshot(){
+ return {schemaVersion:1,savedAt:new Date().toISOString(),masterState,inventorySettings,inventoryDocState,stockRequestState,machineState,fuelOilState,stocktakeState};
+}
+async function loadCentralSnapshot(){
+ const rows=await api.list('app-state');
+ const row=rows.find(x=>x.id==='singleton');
+ if(row?.snapshot){applyCentralSnapshot(row.snapshot);centralSnapshotExists=true;}
+ centralSnapshotReady=true;
+}
+function persistCentralSnapshot(){
+ if(!centralServerMode||!centralSession||centralSession.role==='accountant'||!centralSnapshotReady)return;
+ centralSnapshotQueue=centralSnapshotQueue.then(async()=>{
+  const snapshot=currentCentralSnapshot();
+  if(centralSnapshotExists)await api.update('app-state','singleton',{snapshot});
+  else {await api.create('app-state','singleton',{snapshot});centralSnapshotExists=true;}
+ }).catch(error=>{console.error('Central data save failed:',error);alert('ذخیره اطلاعات در سرور انجام نشد: '+error.message);});
+ return centralSnapshotQueue;
+}
 async function initializeCentralServer() {
   if(!centralServerMode)return;
   try {
@@ -469,3 +500,12 @@ async function initializeCentralServer() {
   }
 }
 if(centralServerMode) initializeCentralServer();
+document.addEventListener('click',event=>{
+ if(!centralServerMode||!centralSnapshotReady||!event.target.closest('.content'))return;
+ if(event.target.closest('.central-auth'))return;
+ queueMicrotask(()=>persistCentralSnapshot());
+});
+document.addEventListener('change',event=>{
+ if(!centralServerMode||!centralSnapshotReady||!event.target.closest('.content'))return;
+ queueMicrotask(()=>persistCentralSnapshot());
+});
