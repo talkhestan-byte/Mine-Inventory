@@ -31,6 +31,8 @@ export function initializeRepairs(db) {
     CREATE TABLE IF NOT EXISTS repair_receipts (
       id TEXT PRIMARY KEY, repair_id TEXT NOT NULL REFERENCES repair_orders(id),
       receipt_no TEXT NOT NULL UNIQUE, receipt_date TEXT NOT NULL, repair_cost REAL NOT NULL DEFAULT 0,
+      invoice_no TEXT NOT NULL DEFAULT '', invoice_date TEXT NOT NULL DEFAULT '',
+      payment_method TEXT NOT NULL DEFAULT '', payment_account TEXT NOT NULL DEFAULT '',
       note TEXT NOT NULL DEFAULT '', received_by INTEGER NOT NULL REFERENCES users(id),
       transaction_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -42,6 +44,31 @@ export function initializeRepairs(db) {
       note TEXT NOT NULL DEFAULT ''
     );
   `);
+  const receiptColumns = new Set(db.prepare('PRAGMA table_info(repair_receipts)').all().map(column => column.name));
+  for (const [name, definition] of [
+    ['invoice_no', "TEXT NOT NULL DEFAULT ''"], ['invoice_date', "TEXT NOT NULL DEFAULT ''"],
+    ['payment_method', "TEXT NOT NULL DEFAULT ''"], ['payment_account', "TEXT NOT NULL DEFAULT ''"]
+  ]) if (!receiptColumns.has(name)) db.exec('ALTER TABLE repair_receipts ADD COLUMN ' + name + ' ' + definition);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS repair_expense_vouchers (
+      id TEXT PRIMARY KEY, voucher_no TEXT NOT NULL UNIQUE,
+      receipt_id TEXT NOT NULL UNIQUE REFERENCES repair_receipts(id),
+      repair_id TEXT NOT NULL REFERENCES repair_orders(id),
+      invoice_no TEXT NOT NULL, invoice_date TEXT NOT NULL, voucher_date TEXT NOT NULL,
+      amount REAL NOT NULL CHECK(amount > 0),
+      payment_method TEXT NOT NULL CHECK(payment_method IN ('cash','bank')),
+      payment_account TEXT NOT NULL,
+      created_by INTEGER NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS repair_expense_voucher_lines (
+      id TEXT PRIMARY KEY, voucher_id TEXT NOT NULL REFERENCES repair_expense_vouchers(id),
+      account_title TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0 CHECK(debit >= 0),
+      credit REAL NOT NULL DEFAULT 0 CHECK(credit >= 0),
+      CHECK((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0))
+    );
+    CREATE INDEX IF NOT EXISTS idx_repair_expense_vouchers_date ON repair_expense_vouchers(voucher_date DESC);
+  `);
 }
 
 export function getRepairOrder(db, id) {
@@ -49,7 +76,11 @@ export function getRepairOrder(db, id) {
   if (!row) return null;
   row.lines = db.prepare('SELECT * FROM repair_order_lines WHERE repair_id=? ORDER BY rowid').all(row.id);
   row.receipts = db.prepare('SELECT * FROM repair_receipts WHERE repair_id=? ORDER BY created_at,rowid').all(row.id);
-  for (const receipt of row.receipts) receipt.lines = db.prepare('SELECT * FROM repair_receipt_lines WHERE receipt_id=? ORDER BY rowid').all(receipt.id);
+  for (const receipt of row.receipts) {
+    receipt.lines = db.prepare('SELECT * FROM repair_receipt_lines WHERE receipt_id=? ORDER BY rowid').all(receipt.id);
+    receipt.voucher = db.prepare('SELECT * FROM repair_expense_vouchers WHERE receipt_id=?').get(receipt.id) || null;
+    if (receipt.voucher) receipt.voucher.lines = db.prepare('SELECT * FROM repair_expense_voucher_lines WHERE voucher_id=? ORDER BY rowid').all(receipt.voucher.id);
+  }
   return row;
 }
 export function listRepairOrders(db, warehouses) {
@@ -108,9 +139,14 @@ export function receiveRepairOrder(db,id,input,actorId) {
     const row=getRepairOrder(db,id);
     if(!row)fail('درخواست تعمیرات پیدا نشد.',404);
     if(!['dispatched','partially_returned'].includes(row.status))fail('این درخواست در وضعیت دریافت از تعمیرگاه نیست.',409);
-    const date=clean(input?.date,20), receiptNo=clean(input?.receiptNo,100), repairCost=Number(input?.repairCost??0), lines=input?.lines;
+    const date=clean(input?.date,20), receiptNo=clean(input?.receiptNo,100), repairCost=Number(input?.repairCost??0),
+      invoiceNo=clean(input?.invoiceNo,100), invoiceDate=clean(input?.invoiceDate,20),
+      paymentMethod=clean(input?.paymentMethod,20), paymentAccount=clean(input?.paymentAccount,160), lines=input?.lines;
     if(!isValidJalaliDate(date)||!receiptNo||!Number.isFinite(repairCost)||repairCost<0||!Array.isArray(lines)||!lines.length||lines.length>100)
       fail('شماره رسید، تاریخ شمسی، هزینه معتبر و حداقل یک ردیف دریافت الزامی است.');
+    if(repairCost>0&&(!invoiceNo||!isValidJalaliDate(invoiceDate)||!['cash','bank'].includes(paymentMethod)||!paymentAccount))
+      fail('برای هزینه تعمیر، شماره و تاریخ فاکتور، روش پرداخت و حساب پرداخت‌کننده الزامی است.');
+    if(repairCost>0&&!Number.isSafeInteger(repairCost))fail('مبلغ فاکتور باید عدد صحیح ریال باشد.');
     if(db.prepare('SELECT 1 FROM repair_receipts WHERE receipt_no=?').get(receiptNo))fail('شماره رسید تعمیرات تکراری است.',409);
     const seen=new Set(), normalized=[];
     for(const raw of lines){
@@ -126,11 +162,19 @@ export function receiveRepairOrder(db,id,input,actorId) {
     let transaction=null;
     if(accepted.length) transaction=createStockTransaction(db,{sourceType:'repair_return',sourceId:receiptId,documentNo:receiptNo,date,note:'دریافت کالای تعمیرشده از تعمیرگاه',
       lines:accepted.map(x=>({itemCode:x.line.item_code,itemName:x.line.item_name,unit:x.line.unit,warehouse:row.warehouse,direction:'IN',quantity:x.quantity,note:x.note||'تعمیرشده'}))},actorId);
-    db.prepare('INSERT INTO repair_receipts(id,repair_id,receipt_no,receipt_date,repair_cost,note,received_by,transaction_id) VALUES(?,?,?,?,?,?,?,?)')
-      .run(receiptId,row.id,receiptNo,date,repairCost,clean(input.note,1000),actorId,transaction?.id||null);
+    db.prepare('INSERT INTO repair_receipts(id,repair_id,receipt_no,receipt_date,repair_cost,invoice_no,invoice_date,payment_method,payment_account,note,received_by,transaction_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(receiptId,row.id,receiptNo,date,repairCost,invoiceNo,invoiceDate,paymentMethod,paymentAccount,clean(input.note,1000),actorId,transaction?.id||null);
     const add=db.prepare('INSERT INTO repair_receipt_lines(id,receipt_id,repair_line_id,quantity,condition,note) VALUES(?,?,?,?,?,?)');
     const update=db.prepare('UPDATE repair_order_lines SET received_quantity=received_quantity+?,accepted_quantity=accepted_quantity+? WHERE id=?');
     for(const x of normalized){add.run(randomUUID(),receiptId,x.line.id,x.quantity,x.condition,x.note);update.run(x.quantity,x.condition==='repaired'?x.quantity:0,x.line.id);}
+    if(repairCost>0){
+      const voucherId=randomUUID(), voucherNo='REX-'+voucherId.slice(0,8).toUpperCase();
+      db.prepare('INSERT INTO repair_expense_vouchers(id,voucher_no,receipt_id,repair_id,invoice_no,invoice_date,voucher_date,amount,payment_method,payment_account,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+        .run(voucherId,voucherNo,receiptId,row.id,invoiceNo,invoiceDate,date,repairCost,paymentMethod,paymentAccount,actorId);
+      const addVoucherLine=db.prepare('INSERT INTO repair_expense_voucher_lines(id,voucher_id,account_title,debit,credit) VALUES(?,?,?,?,?)');
+      addVoucherLine.run(randomUUID(),voucherId,'هزینه تعمیر و نگهداری ماشین‌آلات',repairCost,0);
+      addVoucherLine.run(randomUUID(),voucherId,paymentMethod==='cash'?'صندوق - '+paymentAccount:'بانک - '+paymentAccount,0,repairCost);
+    }
     const outstanding=db.prepare('SELECT COUNT(*) AS n FROM repair_order_lines WHERE repair_id=? AND received_quantity+0.0000001<dispatched_quantity').get(row.id).n;
     db.prepare("UPDATE repair_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(outstanding?'partially_returned':'completed',row.id);
     return {repair:getRepairOrder(db,row.id),receipt:{id:receiptId,receiptNo,date,repairCost,transaction}};
