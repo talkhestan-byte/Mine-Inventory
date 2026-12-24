@@ -306,8 +306,8 @@ document.addEventListener('click',event=>{
   for(const session of sessions){for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){if(!masterState.items.some(i=>i.code===line.itemCode)){alert('یکی از کالاها دیگر در فهرست موجود نیست؛ اصلاح متوقف شد.');return;}}}
   if(centralServerMode){
    try{
-    const balances=await api.stockBalances();
     for(const session of sessions){
+     const balances=await api.stockBalances();
      const lines=[];
      for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){
       const current=Number(balances.find(b=>b.itemCode===line.itemCode&&b.warehouse===session.store)?.balance||0);
