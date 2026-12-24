@@ -32,7 +32,7 @@ test('repair request approval is separated from creation and dispatch reduces st
 test('partial repair receipts return repaired quantity to stock and track unrepairable items separately',()=>{
  const db=setup(),order=request(db);approveRepairOrder(db,order.id,2);dispatchRepairOrder(db,order.id,{date:'1405/01/03'},1);
  const line=order.lines[0];
- const first=receiveRepairOrder(db,order.id,{receiptNo:'RR-1',date:'1405/01/05',repairCost:250000,lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1);
+ const first=receiveRepairOrder(db,order.id,{receiptNo:'RR-1',date:'1405/01/05',repairCost:250000,invoiceNo:'INV-OLD-TEST',invoiceDate:'1405/01/04',paymentMethod:'cash',paymentAccount:'صندوق معدن',lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1);
  assert.equal(first.repair.status,'partially_returned');
  assert.equal(first.repair.lines[0].accepted_quantity,1);
  assert.equal(getStockBalances(db,{itemCode:'BRG-1',warehouse:W})[0].balance,7);
