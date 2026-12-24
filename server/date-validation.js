@@ -1,9 +1,11 @@
 export function normalizeJalaliDate(value) {
-  return String(value ?? '')
+  const normalized = String(value ?? '')
     .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
     .replace(/[-.]/g, '/')
     .trim();
+  const match = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(normalized);
+  return match ? match[1] + '/' + match[2].padStart(2, '0') + '/' + match[3].padStart(2, '0') : normalized;
 }
 
 function persianYearStart(year) {
@@ -11,15 +13,12 @@ function persianYearStart(year) {
     year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'UTC'
   });
   const gregorianYear = year + 621;
-  for (let day = 18; day <= 31; day++) {
-    const date = new Date(Date.UTC(gregorianYear, 2, day));
-    const parts = Object.fromEntries(formatter.formatToParts(date).map(part => [part.type, part.value]));
-    if (Number(parts.year) === year && Number(parts.month) === 1 && Number(parts.day) === 1) return date;
-  }
-  for (let day = 1; day <= 6; day++) {
-    const date = new Date(Date.UTC(gregorianYear, 3, day));
-    const parts = Object.fromEntries(formatter.formatToParts(date).map(part => [part.type, part.value]));
-    if (Number(parts.year) === year && Number(parts.month) === 1 && Number(parts.day) === 1) return date;
+  for (const [month, first, last] of [[2, 18, 31], [3, 1, 6]]) {
+    for (let day = first; day <= last; day++) {
+      const date = new Date(Date.UTC(gregorianYear, month, day));
+      const parts = Object.fromEntries(formatter.formatToParts(date).map(part => [part.type, part.value]));
+      if (Number(parts.year) === year && Number(parts.month) === 1 && Number(parts.day) === 1) return date;
+    }
   }
   return null;
 }
@@ -32,7 +31,7 @@ function isLeapJalaliYear(year) {
 
 export function isValidJalaliDate(value) {
   const normalized = normalizeJalaliDate(value);
-  const match = /^(13\\d{2}|14\\d{2}|1500)\\/(\\d{1,2})\\/(\\d{1,2})$/.exec(normalized);
+  const match = /^(13\d{2}|14\d{2}|1500)\/(\d{2})\/(\d{2})$/.exec(normalized);
   if (!match) return false;
   const year = Number(match[1]);
   const month = Number(match[2]);
