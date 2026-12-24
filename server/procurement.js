@@ -48,8 +48,9 @@ export function initializeProcurement(db) {
       status TEXT NOT NULL CHECK(status IN ('active','released','consumed')),
       created_by INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       closed_by INTEGER, closed_at TEXT,
-      UNIQUE(source_type,source_id,item_code,warehouse)
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_reservations_active_source
+      ON stock_reservations(source_type,source_id,item_code,warehouse) WHERE status='active';
     CREATE INDEX IF NOT EXISTS idx_stock_reservations_active
       ON stock_reservations(item_code,warehouse,status);
     CREATE TABLE IF NOT EXISTS stock_returns (
@@ -145,12 +146,19 @@ export function receivePurchaseOrder(db, id, input, actorId) {
   const result = db.transaction(() => {
     const order = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(id);
     if (!order) fail('سفارش خرید پیدا نشد.',404);
+    const previousReceipt=db.prepare('SELECT * FROM purchase_receipts WHERE id=? OR receipt_no=?').get(receiptId,receiptNo);
+    if(previousReceipt){
+      if(previousReceipt.order_id!==id||previousReceipt.receipt_no!==receiptNo||previousReceipt.receipt_date!==date)
+        fail('شناسه یا شماره رسید قبلاً برای سند دیگری استفاده شده است.',409);
+      return {receiptId,receiptNo,transaction:{id:previousReceipt.transaction_id,duplicate:true},status:order.status,duplicate:true};
+    }
     if (!['approved','partially_received'].includes(order.status)) fail('سفارش خرید هنوز تصویب نشده یا قبلاً تکمیل شده است.',409);
     const linesById = new Map(db.prepare('SELECT * FROM purchase_order_lines WHERE order_id=?').all(id).map(line => [line.id,line]));
-    const movements = [], updates = [];
+    const movements = [], updates = [], seenLines = new Set();
     for (const row of received) {
       const line = linesById.get(clean(row.lineId)), quantity = Number(row.quantity);
-      if (!line || !positive(quantity) || quantity > line.quantity-line.received_quantity+1e-8) fail('مقدار دریافتی از باقیمانده سفارش بیشتر یا نامعتبر است.');
+      if (!line || seenLines.has(line.id) || !positive(quantity) || quantity > line.quantity-line.received_quantity+1e-8) fail('مقدار دریافتی از باقیمانده سفارش بیشتر یا نامعتبر است یا قلم تکراری است.');
+      seenLines.add(line.id);
       movements.push({itemCode:line.item_code,itemName:line.item_name,unit:line.unit,warehouse:order.warehouse,direction:'IN',quantity,unitCost:line.unit_cost});
       updates.push({id:line.id,quantity});
     }
