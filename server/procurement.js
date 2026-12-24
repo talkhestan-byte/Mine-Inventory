@@ -58,8 +58,8 @@ export function initializeProcurement(db) {
       return_type TEXT NOT NULL CHECK(return_type IN ('to_supplier','from_consumer')),
       warehouse TEXT NOT NULL, return_date TEXT NOT NULL,
       reference_no TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL CHECK(status IN ('draft','posted')),
-      transaction_id TEXT, created_by INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending_approval','approved','posted')),
+      transaction_id TEXT, created_by INTEGER NOT NULL, approved_by INTEGER, approved_at TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, posted_at TEXT
     );
     CREATE TABLE IF NOT EXISTS stock_return_lines (
@@ -241,7 +241,7 @@ export function createStockReturn(db, input, actorId, warehouseNames, masterItem
   const id=randomUUID(),number=clean(input.returnNo)||'RT-'+id.slice(0,8).toUpperCase();
   const create=db.transaction(()=>{
     db.prepare(`INSERT INTO stock_returns(id,return_no,return_type,warehouse,return_date,reference_no,note,status,created_by)
-      VALUES(?,?,?,?,?,?,?,'draft',?)`).run(id,number,returnType,warehouse,date,clean(input.referenceNo),clean(input.note),actorId);
+      VALUES(?,?,?,?,?,?,?,'pending_approval',?)`).run(id,number,returnType,warehouse,date,clean(input.referenceNo),clean(input.note),actorId);
     const add=db.prepare('INSERT INTO stock_return_lines(id,return_id,item_code,item_name,unit,quantity,note) VALUES(?,?,?,?,?,?,?)');
     for(const line of normalized)add.run(randomUUID(),id,line.itemCode,line.itemName,line.unit,line.quantity,line.note);
   });
@@ -261,11 +261,20 @@ export function listStockReturns(db,warehouses) {
   return db.prepare('SELECT id FROM stock_returns WHERE warehouse IN ('+warehouses.map(()=>'?').join(',')+') ORDER BY created_at DESC').all(...warehouses).map(x=>getStockReturn(db,x.id));
 }
 
+export function approveStockReturn(db,id,actorId) {
+  const row=db.prepare('SELECT * FROM stock_returns WHERE id=?').get(id);
+  if(!row)fail('سند برگشت کالا پیدا نشد.',404);
+  if(row.status!=='pending_approval')fail('فقط برگشت در انتظار تأیید قابل تصویب است.',409);
+  if(row.created_by===actorId)fail('تأییدکننده برگشت کالا باید با ثبت‌کننده آن متفاوت باشد.',403);
+  db.prepare("UPDATE stock_returns SET status='approved',approved_by=?,approved_at=CURRENT_TIMESTAMP WHERE id=?").run(actorId,id);
+  return getStockReturn(db,id);
+}
+
 export function postStockReturn(db,id,actorId) {
   return db.transaction(()=>{
     const row=db.prepare('SELECT * FROM stock_returns WHERE id=?').get(id);
     if(!row)fail('سند برگشت کالا پیدا نشد.',404);
-    if(row.status!=='draft')fail('سند برگشت قبلاً ثبت نهایی شده است.',409);
+    if(row.status!=='approved')fail('برگشت کالا باید ابتدا توسط مدیر معدن تصویب شود.',409);
     const lines=db.prepare('SELECT * FROM stock_return_lines WHERE return_id=?').all(id).map(line=>({
       itemCode:line.item_code,itemName:line.item_name,unit:line.unit,warehouse:row.warehouse,
       direction:row.return_type==='from_consumer'?'IN':'OUT',quantity:line.quantity,note:line.note
