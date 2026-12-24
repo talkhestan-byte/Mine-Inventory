@@ -54,7 +54,8 @@ test('prevents duplicate document posting', () => {
     {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:2}
   ]};
   createStockTransaction(db,input,1);
-  assert.throws(()=>createStockTransaction(db,input,1),{status:409});
+  const retry = createStockTransaction(db,input,1);
+  assert.equal(retry.duplicate,true);
   assert.equal(getStockBalances(db)[0].balance,2);
   db.close();
 });
