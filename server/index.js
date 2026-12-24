@@ -894,7 +894,7 @@ app.post('/api/stock-returns/:id/post',auth,permit('procurement','update'),(req,
 });
 
 const attachmentDir = path.join(dataDir,'attachments');
-const attachmentsDir = attachmentDir;
+const attachmentDir = attachmentDir;
 fs.mkdirSync(attachmentDir, { recursive: true });
 const attachmentTypes = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
 app.post('/api/attachments', auth, (req,res) => {
@@ -946,7 +946,7 @@ app.get('/api/backups', auth, (req,res) => {
 app.post('/api/backups', auth, async (req,res) => {
   if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند پشتیبان تهیه کند.'});
   try {
-    const backup=await createDatabaseBackup(db,backupDir,{keep:14,attachmentsDir});
+    const backup=await createDatabaseBackup(db,backupDir,{keep:14,attachmentDir});
     audit(req.user,'create_backup','settings',backup.filename, String(backup.size));
     res.status(201).json(backup);
   } catch(error) {
@@ -1018,7 +1018,7 @@ app.listen(PORT,HOST,() => {
     if (backupRunning) return;
     backupRunning = true;
     try {
-      const result = await createDatabaseBackup(db, backupDir, { keep: 14, attachmentsDir });
+      const result = await createDatabaseBackup(db, backupDir, { keep: 14, attachmentDir });
       audit(null, 'automatic_backup', 'settings', result.filename, String(result.size));
       console.log('Automatic database backup created:', result.filename);
     } catch (error) {
