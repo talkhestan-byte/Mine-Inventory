@@ -31,8 +31,8 @@ test('restore validates backup and preserves previous database and attachments',
   const backup = path.join(backupDir, filename);
   createDb(path.join(dataDir, 'mine-inventory.sqlite'), 'current-db');
   createDb(backup, 'backup-db');
-  await fsp.mkdir(path.join(backupDir, filename.replace(/\\.sqlite$/, '-attachments')));
-  await fsp.writeFile(path.join(backupDir, filename.replace(/\\.sqlite$/, '-attachments'), 'restored.txt'), 'restored');
+  await fsp.mkdir(path.join(backupDir, filename.replace(/\.sqlite$/, '-attachments')));
+  await fsp.writeFile(path.join(backupDir, filename.replace(/\.sqlite$/, '-attachments'), 'restored.txt'), 'restored');
   try {
     const result = restoreDatabaseBackup({ supplied: filename, backupDir, dataDir, now: new Date('2026-12-24T01:02:03.000Z') });
     assert.equal(readDb(path.join(dataDir, 'mine-inventory.sqlite')), 'backup-db');
