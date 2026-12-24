@@ -427,6 +427,18 @@ document.addEventListener('click',async event=>{
 const centralServerMode = location.pathname.startsWith('/Mine-Inventory/') && !location.hostname.endsWith('github.io');
 let centralSession = null;
 let centralPermissions = {};
+const accountantMutationSelector='[data-save-item],[data-save-group],[data-save-location],[data-set-company-save],[data-set-dept-add],[data-set-dept-del],[data-set-unit-add],[data-set-unit-del],[data-set-number-save],[data-set-control-save],[data-set-backup-save],[data-inv-save],[data-inv-finalize],[data-inv-delivery-save],[data-req-save],[data-req-decision],[data-req-buy-save],[data-req-bought],[data-mach-save],[data-mach-usage-save],[data-fuel-save],[data-count-start],[data-count-save-lines],[data-count-approve],[data-transfer-add-line],[data-transfer-remove-line],[data-transfer-create],[data-transfer-approve],[data-transfer-reject],[data-transfer-dispatch],[data-transfer-receive],[data-acc-save-user],[data-acc-toggle]';
+document.addEventListener('click',event=>{
+ if(centralServerMode&&centralSession?.role==='accountant'&&event.target.closest(accountantMutationSelector)){
+  event.preventDefault();event.stopImmediatePropagation();
+  alert('حسابدار فقط مجاز به مشاهده اسناد و گزارش‌ها است؛ ثبت و تغییر عملیات در اختیار او نیست.');
+ }
+},true);
+document.addEventListener('change',event=>{
+ if(centralServerMode&&centralSession?.role==='accountant'&&event.target.matches('[data-count-actual]')){
+  event.preventDefault();event.stopImmediatePropagation();
+ }
+},true);
 const authStyle = document.createElement('style');
 authStyle.textContent = ".central-auth{position:fixed;inset:0;z-index:99999;background:#10251fd9;display:grid;place-items:center;padding:18px;direction:rtl}.central-auth-card{width:min(420px,100%);background:#fff;border:1px solid #c7ad68;border-radius:14px;padding:24px;box-shadow:0 20px 70px #0006;color:#23372e}.central-auth-card h2{margin:0 0 8px;color:#174b3b;font-size:20px}.central-auth-card p{color:#66766d;font-size:12px;line-height:1.9}.central-auth-card label{display:block;font-size:12px;margin:12px 0 5px}.central-auth-card input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #cbd5cc;border-radius:7px;font:inherit}.central-auth-card button{width:100%;margin-top:16px;padding:12px;border:1px solid #b89a50;border-radius:7px;background:linear-gradient(#1b604d,#0c3e31);color:white;font:inherit;cursor:pointer}.central-auth-error{color:#a52c2c!important;min-height:20px}.central-auth-user{position:fixed;z-index:1000;left:14px;top:14px;background:#174b3b;color:white;padding:7px 10px;border-radius:7px;font-size:11px;direction:rtl}";
 document.head.appendChild(authStyle);
