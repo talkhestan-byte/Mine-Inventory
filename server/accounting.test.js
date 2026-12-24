@@ -67,3 +67,21 @@ test('only manager can create an opening balance journal',async()=>{
  const r=await call('POST','/api/accounting/opening-balances',{user:2,body:{fiscalPeriodId:'FY1405',entryDate:'۱۴۰۵/۰۱/۰۱',lines:[{accountCode:'111',debit:100,credit:0}]}});
  assert.equal(r.code,403);db.close();
 });
+
+test('posted journals can only be reversed once by manager and reversal is balanced',async()=>{
+ const {db,call}=setup();
+ await call('POST','/api/accounting/periods',{body:{id:'FY1405',title:'۱۴۰۵',startDate:'۱۴۰۵/۰۱/۰۱',endDate:'۱۴۰۵/۱۲/۲۹'}});
+ const created=await call('POST','/api/accounting/journals',{body:{number:'J-REV-1',entryDate:'۱۴۰۵/۰۱/۰۱',fiscalPeriodId:'FY1405',description:'test',lines:[{accountCode:'111',debit:700,credit:0},{accountCode:'31',debit:0,credit:700}]}});
+ const original=db.prepare("SELECT id FROM acc_journals WHERE number='J-REV-1'").get();
+ await call('POST','/api/accounting/journals/:id/post',{params:{id:original.id}});
+ const forbidden=await call('POST','/api/accounting/journals/:id/reverse',{user:2,params:{id:original.id},body:{number:'REV-1',entryDate:'۱۴۰۵/۰۱/۰۲'}});
+ assert.equal(forbidden.code,403);
+ const reversed=await call('POST','/api/accounting/journals/:id/reverse',{params:{id:original.id},body:{number:'REV-1',entryDate:'۱۴۰۵/۰۱/۰۲'}});
+ assert.equal(reversed.code,201);
+ assert.equal(db.prepare('SELECT status FROM acc_journals WHERE id=?').get(original.id).status,'reversed');
+ const totals=db.prepare('SELECT SUM(debit) debit,SUM(credit) credit FROM acc_journal_lines WHERE journal_id=?').get(reversed.data.id);
+ assert.equal(totals.debit,700);assert.equal(totals.credit,700);
+ const duplicate=await call('POST','/api/accounting/journals/:id/reverse',{params:{id:original.id},body:{number:'REV-2',entryDate:'۱۴۰۵/۰۱/۰۳'}});
+ assert.equal(duplicate.code,409);
+ db.close();
+});
