@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
+import { initializeStockLedger, createStockTransaction, getStockBalances } from './stock-ledger.js';
+import { initializeRepairs, createRepairOrder, approveRepairOrder, dispatchRepairOrder, receiveRepairOrder } from './repairs.js';
+
+const W='انبار قطعات سنگ‌شکن';
+const warehouses=[W,'انبار سوخت','انبار روغن و گریس و فیلتر','انبار ابزارآلات و برق و تأسیسات','انبار قطعات مستعمل'];
+const items=[{code:'BRG-1',name:'بلبرینگ',unit:'عدد'}];
+function setup(){
+ const db=new Database(':memory:');
+ db.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT NOT NULL,full_name TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',role TEXT NOT NULL,password_hash TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,must_change_password INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);`);
+ db.prepare("INSERT INTO users(id,username,full_name,role,password_hash) VALUES(1,'store','انباردار','storekeeper','x'),(2,'manager','مدیر','manager','x')").run();
+ initializeStockLedger(db);initializeRepairs(db);
+ createStockTransaction(db,{sourceType:'opening_balance',sourceId:'open',documentNo:'OPEN',date:'1405/01/01',lines:[{itemCode:'BRG-1',itemName:'بلبرینگ',unit:'عدد',warehouse:W,direction:'IN',quantity:8,unitCost:500}]},2);
+ return db;
+}
+function request(db){return createRepairOrder(db,{warehouse:W,date:'1405/01/02',assetName:'سنگ‌شکن شماره ۱',faultDescription:'صدای غیرعادی و خرابی بلبرینگ',requesterName:'اپراتور شیفت',workshopName:'تعمیرگاه مرکزی',lines:[{itemCode:'BRG-1',quantity:2}]},1,warehouses,items);}
+
+test('repair request approval is separated from creation and dispatch reduces stock once',()=>{
+ const db=setup(),order=request(db);
+ assert.equal(order.status,'pending_approval');
+ assert.throws(()=>approveRepairOrder(db,order.id,1),{status:403});
+ approveRepairOrder(db,order.id,2);
+ const sent=dispatchRepairOrder(db,order.id,{date:'1405/01/03'},1);
+ assert.equal(sent.repair.status,'dispatched');
+ assert.equal(getStockBalances(db,{itemCode:'BRG-1',warehouse:W})[0].balance,6);
+ assert.throws(()=>dispatchRepairOrder(db,order.id,{date:'1405/01/03'},1),{status:409});
+ db.close();
+});
+
+test('partial repair receipts return repaired quantity to stock and track unrepairable items separately',()=>{
+ const db=setup(),order=request(db);approveRepairOrder(db,order.id,2);dispatchRepairOrder(db,order.id,{date:'1405/01/03'},1);
+ const line=order.lines[0];
+ const first=receiveRepairOrder(db,order.id,{receiptNo:'RR-1',date:'1405/01/05',repairCost:250000,lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1);
+ assert.equal(first.repair.status,'partially_returned');
+ assert.equal(first.repair.lines[0].accepted_quantity,1);
+ assert.equal(getStockBalances(db,{itemCode:'BRG-1',warehouse:W})[0].balance,7);
+ const second=receiveRepairOrder(db,order.id,{receiptNo:'RR-2',date:'1405/01/06',lines:[{lineId:line.id,quantity:1,condition:'unrepairable'}]},1);
+ assert.equal(second.repair.status,'completed');
+ assert.equal(second.repair.lines[0].received_quantity,2);
+ assert.equal(second.repair.lines[0].accepted_quantity,1);
+ assert.equal(getStockBalances(db,{itemCode:'BRG-1',warehouse:W})[0].balance,7);
+ db.close();
+});
+
+test('repair receipt rejects quantities beyond outstanding dispatch and duplicate receipt numbers',()=>{
+ const db=setup(),order=request(db);approveRepairOrder(db,order.id,2);dispatchRepairOrder(db,order.id,{date:'1405/01/03'},1);
+ const line=order.lines[0];
+ assert.throws(()=>receiveRepairOrder(db,order.id,{receiptNo:'RR-X',date:'1405/01/05',lines:[{lineId:line.id,quantity:3,condition:'repaired'}]},1),{status:400});
+ receiveRepairOrder(db,order.id,{receiptNo:'RR-X',date:'1405/01/05',lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1);
+ assert.throws(()=>receiveRepairOrder(db,order.id,{receiptNo:'RR-X',date:'1405/01/06',lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1),{status:409});
+ db.close();
+});
