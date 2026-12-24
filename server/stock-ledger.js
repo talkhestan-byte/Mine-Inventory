@@ -210,9 +210,9 @@ export function createStockTransaction(db, input, actorId) {
       throw error;
     }
     for (const line of normalized) {
-      const latest = db.prepare(`SELECT MAX(t.movement_date) AS latestDate
+      const latest = db.prepare(`SELECT t.movement_date AS movementDate
         FROM stock_movements m JOIN stock_transactions t ON t.id=m.transaction_id
-        WHERE m.item_code=? AND m.warehouse=?`).get(line.itemCode, line.warehouse)?.latestDate;
+        WHERE m.item_code=? AND m.warehouse=?`).all(line.itemCode, line.warehouse).map(row => normalizeJalaliDate(row.movementDate)).sort().at(-1);
       if (latest && movementDate < latest) {
         const error = new Error('ثبت گردش با تاریخ قدیمی‌تر از آخرین گردش این کالا در انبار مجاز نیست؛ برای اصلاح سوابق، از فرایند سند اصلاحی با تأیید مدیر استفاده کنید.');
         error.status = 409;
