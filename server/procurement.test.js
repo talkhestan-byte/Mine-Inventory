@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { initializeStockLedger, createStockTransaction, getStockBalances } from './stock-ledger.js';
 import {
-  initializeProcurement, createSupplier, createPurchaseOrder, approvePurchaseOrder,
+  initializeProcurement, createSupplier, createPurchaseOrder, getPurchaseOrder, approvePurchaseOrder,
   receivePurchaseOrder, createStockReservation, closeStockReservation,
   validateUnreservedOutflow, createStockReturn, approveStockReturn, postStockReturn, listStockReservations
 } from './procurement.js';
@@ -35,6 +35,24 @@ test('purchase order requires approval by a different user and receives stock th
   const second=receivePurchaseOrder(db,order.id,{receiptNo:'PR-2',date:'1405/01/06',lines:[{lineId:line.id,quantity:6}]},2);
   assert.equal(second.status,'received');
   assert.equal(getStockBalances(db,{itemCode:'D1',warehouse:W})[0].balance,10);
+  db.close();
+});
+
+test('machine-linked purchase invoice is stored with its stock receipt and machine allocation', () => {
+  const db=setup(0);
+  const supplier=createSupplier(db,{code:'SUP-M1',name:'قطعه‌فروش ماشین'},2);
+  const machines=[{id:'M-001',name:'لودر شماره ۱'}];
+  const order=createPurchaseOrder(db,{supplierId:supplier.id,warehouse:W,orderDate:'1405/01/02',lines:[{itemCode:'D1',quantity:2,unitCost:150,machineId:'M-001'}]},1,warehouses,items,machines);
+  assert.equal(order.lines[0].machine_id,'M-001');
+  approvePurchaseOrder(db,order.id,2);
+  const received=receivePurchaseOrder(db,order.id,{receiptNo:'PR-M1',date:'1405/01/05',invoiceNo:'INV-M1',invoiceDate:'1405/01/04',invoiceAmount:350,lines:[{lineId:order.lines[0].id,quantity:2}]},2);
+  assert.equal(received.invoiceNo,'INV-M1');
+  const saved=getPurchaseOrder(db,order.id);
+  assert.equal(saved.receipts[0].invoice_no,'INV-M1');
+  assert.equal(saved.receipts[0].invoice_date,'1405/01/04');
+  assert.equal(saved.receipts[0].invoice_amount,350);
+  assert.equal(saved.receipts[0].lines[0].machine_id,'M-001');
+  assert.throws(()=>receivePurchaseOrder(db,order.id,{receiptNo:'PR-M2',date:'1405/01/06',invoiceNo:'INV-M2',invoiceDate:'1405/01/05',invoiceAmount:0,lines:[{lineId:order.lines[0].id,quantity:1}]},2),{status:400});
   db.close();
 });
 
