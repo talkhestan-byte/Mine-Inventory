@@ -89,6 +89,14 @@ CREATE TABLE IF NOT EXISTS role_permissions (
   updated_by INTEGER REFERENCES users(id),
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS user_warehouse_access (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  warehouse TEXT NOT NULL,
+  assigned_by INTEGER NOT NULL REFERENCES users(id),
+  assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, warehouse)
+);
+CREATE INDEX IF NOT EXISTS idx_user_warehouse_access_warehouse ON user_warehouse_access(warehouse);
 `);
 
 initializeStockLedger(db);
@@ -306,6 +314,12 @@ function permit(module, action) {
     next();
   };
 }
+function assignedWarehouses(userId) {
+  return db.prepare('SELECT warehouse FROM user_warehouse_access WHERE user_id=? ORDER BY warehouse').all(userId).map(row=>row.warehouse);
+}
+function canUseWarehouse(user, warehouse) {
+  return user.role==='manager' || assignedWarehouses(user.id).includes(String(warehouse||''));
+}
 app.use('/api', (req, res, next) => {
   const origin = req.get('origin');
   if (origin) {
@@ -432,6 +446,29 @@ app.patch('/api/users/:id', auth, permit('users','update'), (req, res) => {
   res.json(safeUser(db.prepare('SELECT * FROM users WHERE id=?').get(id)));
 });
 
+app.get('/api/users/:id/warehouses', auth, (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند انبارهای مجاز کاربران را مشاهده کند.'});
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||!db.prepare('SELECT 1 FROM users WHERE id=?').get(id))return res.status(404).json({error:'کاربر پیدا نشد.'});
+  res.json(assignedWarehouses(id));
+});
+app.put('/api/users/:id/warehouses', auth, (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند انبارهای مجاز کاربران را تعیین کند.'});
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||!db.prepare('SELECT 1 FROM users WHERE id=?').get(id))return res.status(404).json({error:'کاربر پیدا نشد.'});
+  const warehouses=req.body?.warehouses;
+  if(!Array.isArray(warehouses)||warehouses.length>100||warehouses.some(x=>typeof x!=='string'||!x.trim()||x.length>150)||new Set(warehouses).size!==warehouses.length)
+    return res.status(400).json({error:'فهرست انبارهای مجاز نامعتبر است.'});
+  const save=db.transaction(()=>{
+    db.prepare('DELETE FROM user_warehouse_access WHERE user_id=?').run(id);
+    const insert=db.prepare('INSERT INTO user_warehouse_access(user_id,warehouse,assigned_by) VALUES(?,?,?)');
+    for(const warehouse of warehouses)insert.run(id,warehouse.trim(),req.user.id);
+  });
+  save();
+  audit(req.user,'assign_warehouses','users',String(id),warehouses.join(' | '));
+  res.json({userId:id,warehouses:assignedWarehouses(id)});
+});
+
 app.get('/api/data/:module', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
   return permit(req.params.module,'read')(req,res,() => {
@@ -489,15 +526,24 @@ app.delete('/api/data/:module/:id', auth, (req, res, next) => {
 
 app.get('/api/stock-ledger/balances', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده دفتر موجودی ندارید.'});
-  res.json(getStockBalances(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse }));
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
+  if(req.user.role==='storekeeper'&&req.query.warehouse&&!warehouses.includes(String(req.query.warehouse)))return res.status(403).json({error:'به این انبار دسترسی ندارید.'});
+  if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
+  res.json(getStockBalances(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse, warehouses }));
 });
 app.get('/api/stock-ledger/valuation', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده ارزش موجودی ندارید.'});
-  res.json(getStockValuation(db, {itemCode:req.query.itemCode,warehouse:req.query.warehouse}));
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
+  if(req.user.role==='storekeeper'&&req.query.warehouse&&!warehouses.includes(String(req.query.warehouse)))return res.status(403).json({error:'به این انبار دسترسی ندارید.'});
+  if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
+  res.json(getStockValuation(db, {itemCode:req.query.itemCode,warehouse:req.query.warehouse,warehouses}));
 });
 app.get('/api/stock-ledger/movements', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده گردش موجودی ندارید.'});
-  res.json(listStockMovements(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse, from:req.query.from, to:req.query.to, limit:req.query.limit }));
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
+  if(req.user.role==='storekeeper'&&req.query.warehouse&&!warehouses.includes(String(req.query.warehouse)))return res.status(403).json({error:'به این انبار دسترسی ندارید.'});
+  if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
+  res.json(listStockMovements(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse, warehouses, from:req.query.from, to:req.query.to, limit:req.query.limit, offset:req.query.offset }));
 });
 app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   if (!['manager','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'ثبت گردش موجودی فقط در اختیار مدیر معدن و انباردار است.'});
@@ -505,6 +551,12 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   if (!allowedSources.includes(req.body?.sourceType)) return res.status(400).json({error:'نوع گردش موجودی مجاز نیست.'});
   if (['opening_balance','reversal','stocktake'].includes(req.body.sourceType) && req.user.role !== 'manager')
     return res.status(403).json({error:'ثبت مانده افتتاحیه، سند اصلاحی و اعمال انبارگردانی فقط در اختیار مدیر معدن است.'});
+  if(req.user.role==='storekeeper'){
+    const allowed=assignedWarehouses(req.user.id);
+    if(!allowed.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
+    const requested=(Array.isArray(req.body?.lines)?req.body.lines:[]).map(line=>String(line?.warehouse||''));
+    if(!requested.length||requested.some(warehouse=>!allowed.includes(warehouse)))return res.status(403).json({error:'ثبت گردش در یکی از انبارهای این سند برای حساب شما مجاز نیست.'});
+  }
   if(req.body.sourceType==='stocktake'){
     const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
     const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};

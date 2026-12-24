@@ -468,7 +468,7 @@ function renderUserAdministration(view='users',editId=''){
  let body='';
  if(view==='user-new'||view==='user-edit'){
   const u=view==='user-edit'?user:null;
-  body='<section class="acc-panel"><h3>'+(u?'ویرایش مشخصات کاربر':'تعریف کاربر جدید')+'</h3><div class="acc-grid"><label class="acc-field">نام و نام خانوادگی<input id="acc-name" value="'+invEscape(u?.name||'')+'" placeholder="نام کامل"></label><label class="acc-field">نام کاربری<input id="acc-username" value="'+invEscape(u?.username||'')+'" placeholder="شناسه ورود"></label><label class="acc-field">شماره تماس<input id="acc-phone" value="'+invEscape(u?.phone||'')+'" placeholder="شماره تماس"></label><label class="acc-field">نقش کاربر<select id="acc-role">'+roleState.roles.map(r=>'<option value="'+r.id+'" '+(u?.roleId===r.id?'selected':'')+'>'+invEscape(r.name)+'</option>').join('')+'</select></label><label class="acc-field">وضعیت حساب<select id="acc-active"><option value="true" '+(u?.active!==false?'selected':'')+'>فعال</option><option value="false" '+(u?.active===false?'selected':'')+'>غیرفعال</option></select></label>'+(u?'':'<label class="acc-field">رمز اولیه (حداقل ۱۲ نویسه)<input id="acc-password" type="password" minlength="12" autocomplete="new-password" placeholder="رمز ورود اولیه" required></label>')+'</div><div class="acc-note">حساب کاربری در پایگاه داده مرکزی ساخته می‌شود؛ رمز عبور فقط به‌صورت هش‌شده ذخیره خواهد شد. کاربر باید پس از اولین ورود رمز خود را تغییر دهد.</div><div class="acc-actions"><button class="acc-btn" data-acc-view="users">بازگشت</button><button class="acc-btn primary" data-acc-save-user="'+(u?u.id:'new')+'">ذخیره مشخصات کاربر</button></div></section>';
+  body='<section class="acc-panel"><h3>'+(u?'ویرایش مشخصات کاربر':'تعریف کاربر جدید')+'</h3><div class="acc-grid"><label class="acc-field">نام و نام خانوادگی<input id="acc-name" value="'+invEscape(u?.name||'')+'" placeholder="نام کامل"></label><label class="acc-field">نام کاربری<input id="acc-username" value="'+invEscape(u?.username||'')+'" placeholder="شناسه ورود"></label><label class="acc-field">شماره تماس<input id="acc-phone" value="'+invEscape(u?.phone||'')+'" placeholder="شماره تماس"></label><label class="acc-field">نقش کاربر<select id="acc-role">'+roleState.roles.map(r=>'<option value="'+r.id+'" '+(u?.roleId===r.id?'selected':'')+'>'+invEscape(r.name)+'</option>').join('')+'</select></label><label class="acc-field">وضعیت حساب<select id="acc-active"><option value="true" '+(u?.active!==false?'selected':'')+'>فعال</option><option value="false" '+(u?.active===false?'selected':'')+'>غیرفعال</option></select></label>'+(u?'':'<label class="acc-field">رمز اولیه (حداقل ۱۲ نویسه)<input id="acc-password" type="password" minlength="12" autocomplete="new-password" placeholder="رمز ورود اولیه" required></label>')+'</div><div class="acc-field acc-wide"><strong>انبارها و دپوهای مجاز این کاربر</strong><div class="acc-grid">'+warehouseNames.map(w=>'<label><input type="checkbox" data-user-warehouse="'+invEscape(w)+'" '+(u?.warehouses?.includes(w)?'checked':'')+'> '+invEscape(w)+'</label>').join('')+'</div><small>مدیر معدن به همه انبارها دسترسی دارد؛ این محدودیت برای حسابدار/انباردار اعمال می‌شود.</small></div><div class="acc-note">حساب کاربری در پایگاه داده مرکزی ساخته می‌شود؛ رمز عبور فقط به‌صورت هش‌شده ذخیره خواهد شد. کاربر باید پس از اولین ورود رمز خود را تغییر دهد.</div><div class="acc-actions"><button class="acc-btn" data-acc-view="users">بازگشت</button><button class="acc-btn primary" data-acc-save-user="'+(u?u.id:'new')+'">ذخیره مشخصات کاربر</button></div></section>';
  } else if(view==='role-edit'){
   const r=role||roleState.roles.find(x=>x.id==='manager');
   body='<section class="acc-panel"><h3>تعریف نقش و سطح دسترسی</h3><div class="acc-grid"><label class="acc-field">نام نقش<input id="acc-role-name" value="'+invEscape(r.name)+'" '+(['manager','storekeeper','accountant'].includes(r.id)?'readonly':'')+'></label><label class="acc-field acc-wide">شرح نقش<input id="acc-role-desc" value="'+invEscape(r.description||'')+'"></label></div><div class="acc-note">برای هر بخش، مجوز مشاهده، ثبت، ویرایش، تأیید نهایی و چاپ به‌صورت مستقل تعریف می‌شود. مجوزهای نقش حسابدار و انباردار پس از ذخیره در پایگاه داده سرور ثبت و در تمام درخواست‌های API اعمال می‌شوند. نقش مدیر همواره دسترسی کامل دارد.</div><div class="acc-table-wrap"><table class="acc-matrix"><thead><tr><th>بخش</th>'+accessActions.map(a=>'<th>'+a[1]+'</th>').join('')+'</tr></thead><tbody>'+accessModules.map(m=>'<tr><td>'+m[1]+'</td>'+accessActions.map(a=>'<td><input type="checkbox" data-acc-permission="'+m[0]+'|'+a[0]+'" '+((r.permissions[m[0]]||[]).includes(a[0])?'checked':'')+'></td>').join('')+'</tr>').join('')+'</tbody></table></div><div class="acc-actions"><button class="acc-btn" data-acc-view="roles">بازگشت به نقش‌ها</button><button class="acc-btn primary" data-acc-save-permissions>ذخیره و اعمال مجوزها در سرور</button></div></section>';
@@ -506,16 +506,20 @@ document.addEventListener('click',async event=>{
   if(!centralServerMode||!centralSession||centralSession.role!=='manager'){alert('فقط مدیر معدن در حالت اتصال به سرور می‌تواند کاربران را مدیریت کند.');return;}
   const name=document.querySelector('#acc-name')?.value.trim(),username=document.querySelector('#acc-username')?.value.trim();
   const phone=document.querySelector('#acc-phone')?.value.trim()||'',roleId=document.querySelector('#acc-role')?.value,active=document.querySelector('#acc-active')?.value==='true';
+  const warehouses=[...document.querySelectorAll('[data-user-warehouse]:checked')].map(input=>input.dataset.userWarehouse);
   if(!name||!username){alert('نام کامل و نام کاربری الزامی است.');return;}
   const editingId=save.dataset.accSaveUser==='new'?null:save.dataset.accSaveUser;
   try {
+   let savedUserId=editingId;
    if(editingId){
     await api.updateUser(editingId,{fullName:name,phone,role:roleId,active});
    } else {
     const password=document.querySelector('#acc-password')?.value||'';
     if(password.length<12){alert('رمز اولیه باید حداقل ۱۲ نویسه داشته باشد.');return;}
-    await api.createUser({fullName:name,username,phone,role:roleId,password});
+    const created=await api.createUser({fullName:name,username,phone,role:roleId,password});
+    savedUserId=String(created.id);
    }
+   await api.saveUserWarehouses(savedUserId,warehouses);
    await loadCentralUsers();
    roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:editingId?'ویرایش کاربر':'تعریف کاربر',user:centralSession.fullName||centralSession.username,detail:name+' ('+username+')'});
    renderUserAdministration('users');
@@ -611,7 +615,7 @@ async function loadCentralPermissions() {
 async function loadCentralUsers() {
   try {
     const users=await api.users();
-    roleState.users=users.map(u=>({id:String(u.id),name:u.fullName,username:u.username,phone:u.phone,roleId:u.role,active:u.active}));
+    roleState.users=await Promise.all(users.map(async u=>({id:String(u.id),name:u.fullName,username:u.username,phone:u.phone,roleId:u.role,active:u.active,warehouses:await api.userWarehouses(u.id)})));
   } catch(error) {
     if(error.status!==403) console.error('Loading users failed:',error);
   }

@@ -129,6 +129,7 @@ export function getStockValuation(db, filters = {}) {
   const clauses=[],params=[];
   if(filters.itemCode){clauses.push('m.item_code=?');params.push(String(filters.itemCode));}
   if(filters.warehouse){clauses.push('m.warehouse=?');params.push(String(filters.warehouse));}
+  if(Array.isArray(filters.warehouses)){if(!filters.warehouses.length)clauses.push('1=0');else{clauses.push('m.warehouse IN ('+filters.warehouses.map(()=>'?').join(',')+')');params.push(...filters.warehouses);}}
   const where=clauses.length?'WHERE '+clauses.join(' AND '):'';
   const rows=db.prepare(`SELECT m.item_code AS itemCode,m.item_name AS itemName,m.unit,m.warehouse,
     m.direction,m.quantity,m.unit_cost AS unitCost
@@ -244,6 +245,7 @@ export function getStockBalances(db, filters = {}) {
   const clauses = [], params = [];
   if (filters.itemCode) { clauses.push('item_code=?'); params.push(String(filters.itemCode)); }
   if (filters.warehouse) { clauses.push('warehouse=?'); params.push(String(filters.warehouse)); }
+  if (Array.isArray(filters.warehouses)) { if (!filters.warehouses.length) clauses.push('1=0'); else { clauses.push('warehouse IN ('+filters.warehouses.map(()=>'?').join(',')+')'); params.push(...filters.warehouses); } }
   const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
   return db.prepare(`SELECT item_code AS itemCode,item_name AS itemName,unit,warehouse,
     SUM(CASE direction WHEN 'IN' THEN quantity ELSE -quantity END) AS balance
@@ -255,6 +257,7 @@ export function listStockMovements(db, filters = {}) {
   const clauses = [], params = [];
   if (filters.itemCode) { clauses.push('m.item_code=?'); params.push(String(filters.itemCode)); }
   if (filters.warehouse) { clauses.push('m.warehouse=?'); params.push(String(filters.warehouse)); }
+  if (Array.isArray(filters.warehouses)) { if (!filters.warehouses.length) clauses.push('1=0'); else { clauses.push('m.warehouse IN ('+filters.warehouses.map(()=>'?').join(',')+')'); params.push(...filters.warehouses); } }
   if (filters.from) { clauses.push('t.movement_date>=?'); params.push(normalizeJalaliDate(filters.from)); }
   if (filters.to) { clauses.push('t.movement_date<=?'); params.push(normalizeJalaliDate(filters.to)); }
   const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
