@@ -1,0 +1,193 @@
+function normalizeQuantity(value) {
+  const digits = String(value ?? '').replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g, '').trim();
+  return Number(digits);
+}
+
+export function initializeStockLedger(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS stock_transactions (
+      id TEXT PRIMARY KEY,
+      source_type TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      document_no TEXT NOT NULL DEFAULT '',
+      movement_date TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_by INTEGER NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(source_type, source_id)
+    );
+    CREATE TABLE IF NOT EXISTS stock_movements (
+      id TEXT PRIMARY KEY,
+      transaction_id TEXT NOT NULL REFERENCES stock_transactions(id),
+      line_no INTEGER NOT NULL,
+      item_code TEXT NOT NULL,
+      item_name TEXT NOT NULL,
+      unit TEXT NOT NULL,
+      warehouse TEXT NOT NULL,
+      direction TEXT NOT NULL CHECK(direction IN ('IN','OUT')),
+      quantity REAL NOT NULL CHECK(quantity > 0),
+      unit_cost REAL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(transaction_id, line_no)
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_movements_item_store
+      ON stock_movements(item_code, warehouse, id);
+    CREATE INDEX IF NOT EXISTS idx_stock_movements_transaction
+      ON stock_movements(transaction_id, line_no);
+    CREATE INDEX IF NOT EXISTS idx_stock_transactions_date
+      ON stock_transactions(movement_date, id);
+  `);
+}
+
+export function migrateSnapshotOpeningBalances(db) {
+  const existing = db.prepare(
+    "SELECT id FROM stock_transactions WHERE source_type='opening_balance' AND source_id='legacy-snapshot-v1'"
+  ).get();
+  if (existing) return { migrated: false, alreadyMigrated: true, lines: 0 };
+
+  const row = db.prepare(
+    "SELECT data_json FROM records WHERE module='app-state' AND id='singleton'"
+  ).get();
+  if (!row) return { migrated: false, reason: 'snapshot-not-found', lines: 0 };
+
+  let snapshot;
+  try { snapshot = JSON.parse(row.data_json)?.snapshot; }
+  catch { return { migrated: false, reason: 'snapshot-invalid', lines: 0 }; }
+
+  const items = snapshot?.masterState?.items;
+  if (!Array.isArray(items)) return { migrated: false, reason: 'items-not-found', lines: 0 };
+  const actor = db.prepare("SELECT id FROM users WHERE role='manager' AND active=1 ORDER BY id LIMIT 1").get()
+    || db.prepare("SELECT id FROM users WHERE active=1 ORDER BY id LIMIT 1").get();
+  if (!actor) return { migrated: false, reason: 'user-not-found', lines: 0 };
+
+  const lines = [];
+  for (const item of items) {
+    const code = String(item?.code ?? '').trim();
+    const name = String(item?.name ?? '').trim();
+    const unit = String(item?.unit ?? '').trim();
+    if (!code || !name || !unit || !item?.stockByStore || typeof item.stockByStore !== 'object') continue;
+    for (const [warehouse, rawQty] of Object.entries(item.stockByStore)) {
+      const qty = normalizeQuantity(rawQty);
+      if (!warehouse.trim() || !Number.isFinite(qty) || qty === 0) continue;
+      lines.push({
+        itemCode: code, itemName: name, unit, warehouse: warehouse.trim(),
+        direction: qty > 0 ? 'IN' : 'OUT', quantity: Math.abs(qty),
+        note: 'مانده انتقالی از snapshot پیشین؛ بدون بازسازی گردش تاریخی'
+      });
+    }
+  }
+
+  if (!lines.length) return { migrated: false, reason: 'no-opening-balances', lines: 0 };
+  const insert = db.transaction(() => {
+    db.prepare(`INSERT INTO stock_transactions
+      (id,source_type,source_id,document_no,movement_date,note,created_by)
+      VALUES(?,?,?,?,?,?,?)`).run(
+        'opening-legacy-snapshot-v1', 'opening_balance', 'legacy-snapshot-v1',
+        'مانده انتقالی اولیه', new Date().toISOString().slice(0,10),
+        'مانده فعلی در لحظه ایجاد دفتر گردش؛ اسناد قدیمی برای جلوگیری از دوباره‌شماری بازپخش نشده‌اند.',
+        actor.id
+      );
+    const add = db.prepare(`INSERT INTO stock_movements
+      (id,transaction_id,line_no,item_code,item_name,unit,warehouse,direction,quantity,note)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`);
+    lines.forEach((line, index) => add.run(
+      'opening-legacy-' + (index + 1), 'opening-legacy-snapshot-v1', index + 1,
+      line.itemCode, line.itemName, line.unit, line.warehouse, line.direction,
+      line.quantity, line.note
+    ));
+  });
+  insert();
+  return { migrated: true, alreadyMigrated: false, lines: lines.length };
+}
+
+export function createStockTransaction(db, input, actorId) {
+  const sourceType = String(input?.sourceType ?? '').trim();
+  const sourceId = String(input?.sourceId ?? '').trim();
+  const movementDate = String(input?.date ?? '').trim();
+  const documentNo = String(input?.documentNo ?? '').trim().slice(0,100);
+  const note = String(input?.note ?? '').trim().slice(0,1000);
+  const lines = input?.lines;
+  if (!/^[a-z_]{2,40}$/.test(sourceType) || !sourceId || sourceId.length > 120 ||
+      !movementDate || movementDate.length > 20 || !Array.isArray(lines) || lines.length < 1 || lines.length > 500) {
+    const error = new Error('اطلاعات تراکنش انبار معتبر نیست.'); error.status = 400; throw error;
+  }
+  const normalized = lines.map((line, index) => {
+    const itemCode = String(line?.itemCode ?? '').trim();
+    const itemName = String(line?.itemName ?? '').trim();
+    const unit = String(line?.unit ?? '').trim();
+    const warehouse = String(line?.warehouse ?? '').trim();
+    const direction = String(line?.direction ?? '').toUpperCase();
+    const quantity = normalizeQuantity(line?.quantity);
+    const unitCost = line?.unitCost === null || line?.unitCost === undefined || line?.unitCost === ''
+      ? null : normalizeQuantity(line.unitCost);
+    if (!itemCode || itemCode.length > 100 || !itemName || itemName.length > 200 ||
+        !unit || unit.length > 40 || !warehouse || warehouse.length > 150 ||
+        !['IN','OUT'].includes(direction) || !Number.isFinite(quantity) || quantity <= 0 ||
+        (unitCost !== null && (!Number.isFinite(unitCost) || unitCost < 0))) {
+      const error = new Error('یکی از ردیف‌های گردش موجودی اطلاعات نامعتبر دارد.'); error.status = 400; throw error;
+    }
+    return { lineNo: index + 1, itemCode, itemName, unit, warehouse, direction, quantity, unitCost,
+      note: String(line?.note ?? '').slice(0,500) };
+  });
+
+  const run = db.transaction(() => {
+    if (db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType, sourceId)) {
+      const error = new Error('این سند قبلاً در دفتر گردش ثبت شده است.'); error.status = 409; throw error;
+    }
+    const deltas = new Map();
+    for (const line of normalized) {
+      const key = line.itemCode + '\u0000' + line.warehouse;
+      deltas.set(key, (deltas.get(key) || 0) + (line.direction === 'IN' ? line.quantity : -line.quantity));
+    }
+    for (const [key, delta] of deltas) {
+      const [itemCode, warehouse] = key.split('\u0000');
+      const current = db.prepare(`SELECT COALESCE(SUM(CASE direction WHEN 'IN' THEN quantity ELSE -quantity END),0) AS balance
+        FROM stock_movements WHERE item_code=? AND warehouse=?`).get(itemCode, warehouse).balance;
+      if (current + delta < -0.0000001) {
+        const error = new Error('موجودی انبار برای کالا ' + itemCode + ' کافی نیست. مانده دفتر: ' + current); error.status = 409; throw error;
+      }
+    }
+    const transactionId = randomUUID();
+    db.prepare(`INSERT INTO stock_transactions
+      (id,source_type,source_id,document_no,movement_date,note,created_by)
+      VALUES(?,?,?,?,?,?,?)`).run(transactionId, sourceType, sourceId, documentNo, movementDate, note, actorId);
+    const add = db.prepare(`INSERT INTO stock_movements
+      (id,transaction_id,line_no,item_code,item_name,unit,warehouse,direction,quantity,unit_cost,note)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
+    for (const line of normalized) add.run(
+      randomUUID(), transactionId, line.lineNo, line.itemCode, line.itemName, line.unit,
+      line.warehouse, line.direction, line.quantity, line.unitCost, line.note
+    );
+    return { id: transactionId, sourceType, sourceId, documentNo, date: movementDate, lineCount: normalized.length };
+  });
+  return run();
+}
+
+export function getStockBalances(db, filters = {}) {
+  const clauses = [], params = [];
+  if (filters.itemCode) { clauses.push('item_code=?'); params.push(String(filters.itemCode)); }
+  if (filters.warehouse) { clauses.push('warehouse=?'); params.push(String(filters.warehouse)); }
+  const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
+  return db.prepare(`SELECT item_code AS itemCode,item_name AS itemName,unit,warehouse,
+    SUM(CASE direction WHEN 'IN' THEN quantity ELSE -quantity END) AS balance
+    FROM stock_movements ${where}
+    GROUP BY item_code,item_name,unit,warehouse ORDER BY warehouse,item_name`).all(...params);
+}
+
+export function listStockMovements(db, filters = {}) {
+  const clauses = [], params = [];
+  if (filters.itemCode) { clauses.push('m.item_code=?'); params.push(String(filters.itemCode)); }
+  if (filters.warehouse) { clauses.push('m.warehouse=?'); params.push(String(filters.warehouse)); }
+  if (filters.from) { clauses.push('t.movement_date>=?'); params.push(String(filters.from)); }
+  if (filters.to) { clauses.push('t.movement_date<=?'); params.push(String(filters.to)); }
+  const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
+  const limit = Math.max(1, Math.min(1000, Number(filters.limit) || 200));
+  return db.prepare(`SELECT t.id AS transactionId,t.source_type AS sourceType,t.source_id AS sourceId,
+    t.document_no AS documentNo,t.movement_date AS date,t.note AS transactionNote,
+    m.line_no AS lineNo,m.item_code AS itemCode,m.item_name AS itemName,m.unit,m.warehouse,
+    m.direction,m.quantity,m.unit_cost AS unitCost,m.note,m.created_at AS createdAt
+    FROM stock_movements m JOIN stock_transactions t ON t.id=m.transaction_id
+    ${where} ORDER BY t.id DESC,m.line_no LIMIT ?`).all(...params, limit);
+}
