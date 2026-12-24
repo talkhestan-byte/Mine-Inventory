@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS users (
   active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
   must_change_password INTEGER NOT NULL DEFAULT 1 CHECK(must_change_password IN (0,1)),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  version INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS records (
   id TEXT PRIMARY KEY,
@@ -62,6 +63,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
 `);
+
+const recordColumns = db.prepare("PRAGMA table_info(records)").all().map(column => column.name);
+if (!recordColumns.includes('version')) db.exec('ALTER TABLE records ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
 
 const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
 if (userCount === 0) {
@@ -203,8 +207,8 @@ app.patch('/api/users/:id', auth, permit('users','update'), (req, res) => {
 app.get('/api/data/:module', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
   return permit(req.params.module,'read')(req,res,() => {
-    const rows = db.prepare('SELECT id,data_json,created_at,updated_at FROM records WHERE module=? ORDER BY updated_at DESC').all(req.params.module);
-    res.json(rows.map(row => ({ id: row.id, ...JSON.parse(row.data_json), _createdAt: row.created_at, _updatedAt: row.updated_at })));
+    const rows = db.prepare('SELECT id,data_json,created_at,updated_at,version FROM records WHERE module=? ORDER BY updated_at DESC').all(req.params.module);
+    res.json(rows.map(row => ({ id: row.id, ...JSON.parse(row.data_json), _createdAt: row.created_at, _updatedAt: row.updated_at, _version: row.version })));
   });
 });
 app.post('/api/data/:module', auth, (req, res, next) => {
@@ -225,11 +229,15 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
   permit(req.params.module,'update')(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
-    const result = db.prepare('UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE module=? AND id=?')
-      .run(JSON.stringify(data),req.user.id,req.params.module,req.params.id);
-    if (!result.changes) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
+    const current = db.prepare('SELECT version FROM records WHERE module=? AND id=?').get(req.params.module,req.params.id);
+    if (!current) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
+    if (Number.isInteger(req.body?.expectedVersion) && req.body.expectedVersion !== current.version)
+      return res.status(409).json({ error: 'این اطلاعات در دستگاه دیگری تغییر کرده است. برای جلوگیری از حذف تغییرات، صفحه را تازه‌سازی و اطلاعات جدید را دریافت کنید.' });
+    const result = db.prepare('UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module=? AND id=? AND version=?')
+      .run(JSON.stringify(data),req.user.id,req.params.module,req.params.id,current.version);
+    if (!result.changes) return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
     audit(req.user,'update',req.params.module,req.params.id);
-    res.json({ id:req.params.id, ...data });
+    res.json({ id:req.params.id, ...data, _version:current.version+1 });
   });
 });
 app.delete('/api/data/:module/:id', auth, (req, res, next) => {
