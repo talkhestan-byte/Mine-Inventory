@@ -21,7 +21,7 @@ import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 import { applyStockCommandToSnapshot } from './stock-command.js';
 import { initializeWarehouseStore, syncWarehouseStore, loadWarehouseStore } from './warehouse-store.js';
-import { initializeProcurement, createSupplier, listSuppliers, createPurchaseOrder, getPurchaseOrder, listPurchaseOrders, approvePurchaseOrder, receivePurchaseOrder, createStockReservation, closeStockReservation, listStockReservations, validateUnreservedOutflow, consumeReservationsForSource, createStockReturn, getStockReturn, listStockReturns, postStockReturn } from './procurement.js';
+import { initializeProcurement, createSupplier, listSuppliers, createPurchaseOrder, getPurchaseOrder, listPurchaseOrders, approvePurchaseOrder, receivePurchaseOrder, createStockReservation, closeStockReservation, listStockReservations, validateUnreservedOutflow, consumeReservationsForSource, createStockReturn, getStockReturn, listStockReturns, approveStockReturn, postStockReturn } from './procurement.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -813,6 +813,11 @@ app.post('/api/stock-returns',auth,(req,res)=>{
   const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
   try{const record=createStockReturn(db,req.body||{},req.user.id,warehouseNames,items);audit(req.user,'create_stock_return','stock-returns',record.id,record.return_no);res.status(201).json(record);}
   catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره برگشت کالا تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/stock-returns/:id/approve',auth,(req,res)=>{
+  if(req.user.role!=='manager')return res.status(403).json({error:'تصویب برگشت کالا فقط در اختیار مدیر معدن است.'});
+  try{const row=approveStockReturn(db,String(req.params.id),req.user.id);audit(req.user,'approve_stock_return','stock-returns',row.id,row.return_no);res.json(row);}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 app.post('/api/stock-returns/:id/post',auth,(req,res)=>{
   if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت نهایی برگشت کالا برای این نقش مجاز نیست.'});
