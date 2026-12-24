@@ -144,7 +144,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
     if(!managerOrAccountant(req,res))return;
     const {from='',to=''}=req.query;if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
     const rows=db.prepare(`SELECT a.code,a.name,a.account_type,
-      COALESCE(SUM(l.debit),0) debit,COALESCE(SUM(l.credit),0) credit
+      COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0) debit,COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0) credit
       FROM acc_accounts a LEFT JOIN acc_journal_lines l ON l.account_code=a.code
       LEFT JOIN acc_journals j ON j.id=l.journal_id AND j.status='posted' AND (?='' OR j.entry_date>=?) AND (?='' OR j.entry_date<=?)
       WHERE a.active=1 GROUP BY a.code,a.name,a.account_type ORDER BY a.code`).all(from,from,to,to);
