@@ -134,3 +134,14 @@ test('repair invoice creates a balanced draft only when configured payment accou
  assert.equal(duplicate.code,200);assert.equal(duplicate.data.id,created.data.id);
  db.close();
 });
+
+test('does not close a period before real year-end closing and opening journals exist',async()=>{
+ const {db,call}=setup();
+ await call('POST','/api/accounting/periods',{body:{id:'FY1405',title:'۱۴۰۵',startDate:'۱۴۰۵/۰۱/۰۱',endDate:'۱۴۰۵/۱۲/۲۹'}});
+ const closed=await call('POST','/api/accounting/periods/:id/close',{params:{id:'FY1405'}});
+ assert.equal(closed.code,409);
+ assert.match(closed.data.error,/اختتامیه/);
+ assert.equal(db.prepare('SELECT status FROM acc_fiscal_periods WHERE id=?').get('FY1405').status,'open');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM acc_journals').get().n,0);
+ db.close();
+});
