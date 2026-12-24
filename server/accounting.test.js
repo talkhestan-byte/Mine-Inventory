@@ -51,3 +51,19 @@ test('only manager can post a journal and drafts stay out of reports',async()=>{
  assert.equal(post.code,200);
  db.close();
 });
+
+test('period cannot close while a draft journal remains',async()=>{
+ const {db,call}=setup();
+ await call('POST','/api/accounting/periods',{body:{id:'FY1405',title:'۱۴۰۵',startDate:'۱۴۰۵/۰۱/۰۱',endDate:'۱۴۰۵/۱۲/۲۹'}});
+ const created=await call('POST','/api/accounting/journals',{user:2,body:{number:'J3',entryDate:'۱۴۰۵/۰۱/۰۱',fiscalPeriodId:'FY1405',description:'draft',lines:[{accountCode:'111',debit:200,credit:0},{accountCode:'31',debit:0,credit:200}]}});
+ assert.equal(created.code,201);
+ const closed=await call('POST','/api/accounting/periods/:id/close',{params:{id:'FY1405'}});
+ assert.equal(closed.code,409);db.close();
+});
+
+test('only manager can create an opening balance journal',async()=>{
+ const {db,call}=setup();
+ await call('POST','/api/accounting/periods',{body:{id:'FY1405',title:'۱۴۰۵',startDate:'۱۴۰۵/۰۱/۰۱',endDate:'۱۴۰۵/۱۲/۲۹'}});
+ const r=await call('POST','/api/accounting/opening-balances',{user:2,body:{fiscalPeriodId:'FY1405',entryDate:'۱۴۰۵/۰۱/۰۱',lines:[{accountCode:'111',debit:100,credit:0}]}});
+ assert.equal(r.code,403);db.close();
+});
