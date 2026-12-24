@@ -179,12 +179,15 @@ export function getReservedQuantity(db, itemCode, warehouse, excludeSource = nul
 export function createStockReservation(db, input, actorId, warehouseNames) {
   const sourceType=clean(input?.sourceType),sourceId=clean(input?.sourceId),itemCode=clean(input?.itemCode),warehouse=clean(input?.warehouse),quantity=Number(input?.quantity);
   if(!sourceType||!sourceId||!itemCode||!warehouseNames.includes(warehouse)||!positive(quantity))fail('اطلاعات رزرو موجودی معتبر نیست.');
-  const balance=Number(getStockBalances(db,{itemCode,warehouse})[0]?.balance||0);
-  const reserved=getReservedQuantity(db,itemCode,warehouse);
-  if(quantity>balance-reserved+1e-8)fail('موجودی قابل رزرو کافی نیست؛ بخشی از موجودی قبلاً رزرو شده است.',409);
   const id=randomUUID();
-  db.prepare(`INSERT INTO stock_reservations(id,source_type,source_id,item_code,warehouse,quantity,status,created_by)
-    VALUES(?,?,?,?,?,?,'active',?)`).run(id,sourceType,sourceId,itemCode,warehouse,quantity,actorId);
+  const reserve=db.transaction(()=>{
+    const balance=Number(getStockBalances(db,{itemCode,warehouse})[0]?.balance||0);
+    const reserved=getReservedQuantity(db,itemCode,warehouse);
+    if(quantity>balance-reserved+1e-8)fail('موجودی قابل رزرو کافی نیست؛ بخشی از موجودی قبلاً رزرو شده است.',409);
+    db.prepare(`INSERT INTO stock_reservations(id,source_type,source_id,item_code,warehouse,quantity,status,created_by)
+      VALUES(?,?,?,?,?,?,'active',?)`).run(id,sourceType,sourceId,itemCode,warehouse,quantity,actorId);
+  });
+  reserve();
   return db.prepare('SELECT * FROM stock_reservations WHERE id=?').get(id);
 }
 
@@ -264,4 +267,9 @@ export function postStockReturn(db,id,actorId) {
     db.prepare("UPDATE stock_returns SET status='posted',transaction_id=?,posted_at=CURRENT_TIMESTAMP WHERE id=?").run(transaction.id,id);
     return {return:getStockReturn(db,id),transaction};
   })();
+}
+
+export function consumeReservationsForSource(db, sourceType, sourceId, actorId) {
+  return db.prepare(`UPDATE stock_reservations SET status='consumed',closed_by=?,closed_at=CURRENT_TIMESTAMP
+    WHERE source_type=? AND source_id=? AND status='active'`).run(actorId,sourceType,sourceId).changes;
 }
