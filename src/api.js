@@ -49,6 +49,7 @@ export const api = {
   releaseStockReservation: id => request('/stock-reservations/'+encodeURIComponent(id)+'/release', {method:'POST',body:'{}'}),
   stockReturns: () => request('/stock-returns'),
   createStockReturn: data => request('/stock-returns', {method:'POST',body:JSON.stringify(data)}),
+  approveStockReturn: id => request('/stock-returns/'+encodeURIComponent(id)+'/approve', {method:'POST',body:'{}'}),
   postStockReturn: id => request('/stock-returns/'+encodeURIComponent(id)+'/post', {method:'POST',body:'{}'}),
   uploadAttachment: file => fetch(API_BASE + '/attachments', {method:'POST',credentials:'same-origin',headers:{'Content-Type':file.type},body:file}).then(async response=>{const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'بارگذاری پیوست ناموفق بود.');return data;}),
   workflowInbox: () => request('/workflow/inbox'),
