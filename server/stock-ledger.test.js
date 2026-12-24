@@ -114,3 +114,57 @@ test('moving-average valuation follows receipts, issues and inter-warehouse tran
   assert.equal(destination.inventoryValue,750);
   db.close();
 });
+
+test('rejects backdated movements that would invalidate moving-average cost history', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'chron-r2',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:10,unitCost:200}
+  ]},1);
+  assert.throws(()=>createStockTransaction(db,{sourceType:'receipt',sourceId:'chron-r1',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:10,unitCost:100}
+  ]},1),{status:409});
+  assert.equal(getStockBalances(db)[0].balance,10);
+  assert.equal(getStockValuation(db)[0].averageUnitCost,200);
+  db.close();
+});
+
+test('accepts same-day postings and canonicalizes single-digit Jalali dates', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'same-day-1',date:'1405/1/2',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:2,unitCost:100}
+  ]},1);
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'same-day-2',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:2,unitCost:200}
+  ]},1);
+  assert.equal(getStockBalances(db)[0].balance,4);
+  assert.equal(getStockValuation(db)[0].averageUnitCost,150);
+  db.close();
+});
+
+test('opening balance can only initialize an empty ledger once', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'opening_balance',sourceId:'opening-first',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:5}
+  ]},1);
+  assert.throws(()=>createStockTransaction(db,{sourceType:'opening_balance',sourceId:'opening-second',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:3}
+  ]},1),{status:409});
+  assert.equal(getStockBalances(db)[0].balance,5);
+  assert.throws(()=>createStockTransaction(db,{sourceType:'reversal',sourceId:'manual-reversal',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:3}
+  ]},1),{status:400});
+  db.close();
+});
+
+test('chronological checks normalize legacy Persian-digit ledger dates', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'opening_balance',sourceId:'legacy-digit-opening',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:5}
+  ]},1);
+  db.prepare("UPDATE stock_transactions SET movement_date='۱۴۰۵/۰۱/۰۱' WHERE source_id='legacy-digit-opening'").run();
+  assert.doesNotThrow(()=>createStockTransaction(db,{sourceType:'receipt',sourceId:'after-legacy-date',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:2}
+  ]},1));
+  assert.equal(getStockBalances(db)[0].balance,7);
+  db.close();
+});

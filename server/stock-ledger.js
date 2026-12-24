@@ -161,8 +161,9 @@ export function createStockTransaction(db, input, actorId) {
   const documentNo = String(input?.documentNo ?? '').trim().slice(0,100);
   const note = String(input?.note ?? '').trim().slice(0,1000);
   const lines = input?.lines;
-  if (!/^[a-z_]{2,40}$/.test(sourceType) || !sourceId || sourceId.length > 120 ||
-      !isValidJalaliDate(movementDate) || !Array.isArray(lines) || lines.length < 1 || lines.length > 500) {
+  if (!['receipt','issue','transfer','stocktake','machine_usage','fuel_usage','opening_balance','purchase_receipt','return_in','return_out','repair_dispatch','repair_return'].includes(sourceType) ||
+      !sourceId || sourceId.length > 120 || !isValidJalaliDate(movementDate) ||
+      !Array.isArray(lines) || lines.length < 1 || lines.length > 500) {
     const error = new Error('اطلاعات تراکنش انبار معتبر نیست.'); error.status = 400; throw error;
   }
   const normalized = lines.map((line, index) => {
@@ -199,6 +200,24 @@ export function createStockTransaction(db, input, actorId) {
       if (!same) { const error = new Error('شماره سند قبلاً با ردیف‌های متفاوت در دفتر گردش ثبت شده است.'); error.status = 409; throw error; }
       return { id: existing.id, sourceType, sourceId, documentNo: existing.document_no, date: existing.movement_date,
         lineCount: oldLines.length, duplicate: true };
+    }
+    // Moving-average valuation is chronological. Reject a late posting that would
+    // rewrite the historical cost sequence; use a dated reversal/correction workflow instead.
+    if (sourceType === 'opening_balance' &&
+        db.prepare('SELECT 1 FROM stock_transactions LIMIT 1').get()) {
+      const error = new Error('مانده افتتاحیه فقط یک‌بار و پیش از نخستین گردش انبار قابل ثبت است؛ اصلاح موجودی پس از شروع کار باید از مسیر انبارگردانی انجام شود.');
+      error.status = 409;
+      throw error;
+    }
+    for (const line of normalized) {
+      const latest = db.prepare(`SELECT t.movement_date AS movementDate
+        FROM stock_movements m JOIN stock_transactions t ON t.id=m.transaction_id
+        WHERE m.item_code=? AND m.warehouse=?`).all(line.itemCode, line.warehouse).map(row => normalizeJalaliDate(row.movementDate)).sort().at(-1);
+      if (latest && movementDate < latest) {
+        const error = new Error('ثبت گردش با تاریخ قدیمی‌تر از آخرین گردش این کالا در انبار مجاز نیست؛ برای اصلاح سوابق، از فرایند سند اصلاحی با تأیید مدیر استفاده کنید.');
+        error.status = 409;
+        throw error;
+      }
     }
     for (const line of normalized) {
       if (line.unitCost === null) {

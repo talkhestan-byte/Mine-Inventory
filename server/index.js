@@ -15,9 +15,15 @@ import { migrateLegacyStockDocuments } from './document-store.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 import { validateStockDocumentTransitions } from './stock-document-guard.js';
 import { collectWorkflowTransitions } from './workflow-audit.js';
+import { listWorkflowEvents } from './workflow-access.js';
 import { defaultRolePermissions, normalizeRolePermissions } from './role-policy.js';
 import { isValidJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
+import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
+import { applyStockCommandToSnapshot } from './stock-command.js';
+import { initializeWarehouseStore, syncWarehouseStore, loadWarehouseStore } from './warehouse-store.js';
+import { initializeRepairs, createRepairOrder, listRepairOrders, getRepairOrder, approveRepairOrder, dispatchRepairOrder, receiveRepairOrder } from './repairs.js';
+import { initializeProcurement, createSupplier, listSuppliers, createPurchaseOrder, getPurchaseOrder, listPurchaseOrders, approvePurchaseOrder, receivePurchaseOrder, createStockReservation, closeStockReservation, listStockReservations, getReservedQuantity, validateUnreservedOutflow, consumeReservationsForSource, createStockReturn, getStockReturn, listStockReturns, approveStockReturn, postStockReturn } from './procurement.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -128,7 +134,18 @@ const PORT = Number(process.env.PORT || 8091);
 const HOST = process.env.HOST || '0.0.0.0';
 const COOKIE = 'mine_inventory_session';
 const tokenOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' };
-const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings','app-state'];
+const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','procurement','repairs','machines','fuel-oil','stocktake','reports','settings','app-state'];
+const warehouseNames = [
+  'انبار روغن و گریس و فیلتر',
+  'انبار سوخت',
+  'انبار ابزارآلات و برق و تأسیسات',
+  'انبار قطعات سنگ‌شکن',
+  'انبار قطعات مستعمل'
+];
+const initialWarehouseSnapshotRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+initializeWarehouseStore(db,initialWarehouseSnapshotRow?JSON.parse(initialWarehouseSnapshotRow.data_json).snapshot||{}:null);
+initializeProcurement(db);
+initializeRepairs(db);
 const allActions = ['read','create','update','delete','approve'];
 const policy = {
   manager: Object.fromEntries(modules.map(m => [m, allActions])),
@@ -234,6 +251,18 @@ function validateLedgerSnapshotWrite(req,res,next){
   try{validateSnapshotStockBalances(snapshot,getStockBalances(db));}
   catch(error){return res.status(error.status||409).json({error:error.message});}
   next();
+}
+function scopeAppStateWrite(req,res,next){
+  if(req.params.module!=='app-state'||req.user.role!=='storekeeper')return next();
+  const incoming=req.body?.data?.snapshot;
+  if(!incoming||typeof incoming!=='object')return res.status(400).json({error:'ساختار اطلاعات انبار نامعتبر است.'});
+  const currentRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  if(!currentRow)return res.status(404).json({error:'مخزن اصلی اطلاعات پیدا نشد.'});
+  try{
+    const current=JSON.parse(currentRow.data_json).snapshot||{};
+    req.body.data.snapshot=mergeSnapshotForUser(current,incoming,req.user,assignedWarehouses(req.user.id));
+    next();
+  }catch(error){return res.status(error.status||400).json({error:error.message});}
 }
 function validateAppStateWrite(req,res,next){
   if(req.params.module!=='app-state')return next();
@@ -460,7 +489,7 @@ app.put('/api/users/:id/warehouses', auth, (req,res) => {
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||!db.prepare('SELECT 1 FROM users WHERE id=?').get(id))return res.status(404).json({error:'کاربر پیدا نشد.'});
   const warehouses=req.body?.warehouses;
-  if(!Array.isArray(warehouses)||warehouses.length>100||warehouses.some(x=>typeof x!=='string'||!x.trim()||x.length>150)||new Set(warehouses).size!==warehouses.length)
+  if(!Array.isArray(warehouses)||warehouses.length>warehouseNames.length||warehouses.some(x=>typeof x!=='string'||!warehouseNames.includes(x.trim()))||new Set(warehouses).size!==warehouses.length)
     return res.status(400).json({error:'فهرست انبارهای مجاز نامعتبر است.'});
   const save=db.transaction(()=>{
     db.prepare('DELETE FROM user_warehouse_access WHERE user_id=?').run(id);
@@ -476,7 +505,17 @@ app.get('/api/data/:module', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
   return permit(req.params.module,'read')(req,res,() => {
     const rows = db.prepare('SELECT id,data_json,created_at,updated_at,version FROM records WHERE module=? ORDER BY updated_at DESC').all(req.params.module);
-    res.json(rows.map(row => ({ id: row.id, ...JSON.parse(row.data_json), _createdAt: row.created_at, _updatedAt: row.updated_at, _version: row.version })));
+    const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
+    try{
+      res.json(rows.map(row => {
+        const data=JSON.parse(row.data_json);
+        if(req.params.module==='app-state'&&req.user.role==='storekeeper'&&data.snapshot){
+          const scoped=loadWarehouseStore(db,data.snapshot,warehouses);
+          data.snapshot=projectSnapshotForUser(scoped,req.user,warehouses);
+        }
+        return { id: row.id, ...data, _createdAt: row.created_at, _updatedAt: row.updated_at, _version: row.version };
+      }));
+    }catch(error){return res.status(error.status||400).json({error:error.message});}
   });
 });
 app.post('/api/data/:module', auth, (req, res, next) => {
@@ -487,34 +526,43 @@ app.post('/api/data/:module', auth, (req, res, next) => {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const id = String(req.body.id || randomUUID());
     if (id.length > 100) return res.status(400).json({ error: 'شناسه نامعتبر است.' });
-    db.prepare('INSERT INTO records(id,module,data_json,created_by,updated_by) VALUES(?,?,?,?,?)')
-      .run(id,req.params.module,JSON.stringify(data),req.user.id,req.user.id);
-    audit(req.user,'create',req.params.module,id);
+    const create=db.transaction(()=>{
+      db.prepare('INSERT INTO records(id,module,data_json,created_by,updated_by) VALUES(?,?,?,?,?)')
+        .run(id,req.params.module,JSON.stringify(data),req.user.id,req.user.id);
+      if(req.params.module==='app-state')syncWarehouseStore(db,data.snapshot||{});
+      audit(req.user,'create',req.params.module,id);
+    });
+    create();
     res.status(201).json({ id, ...data });
   })));
 });
 app.put('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
-  permit(req.params.module,'update')(req,res,() => validateAppStateWrite(req,res,() => validateStockDocumentWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
+  permit(req.params.module,'update')(req,res,() => scopeAppStateWrite(req,res,() => validateAppStateWrite(req,res,() => validateStockDocumentWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const current = db.prepare('SELECT version,data_json FROM records WHERE module=? AND id=?').get(req.params.module,req.params.id);
     if (!current) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
     if (Number.isInteger(req.body?.expectedVersion) && req.body.expectedVersion !== current.version)
       return res.status(409).json({ error: 'این اطلاعات در دستگاه دیگری تغییر کرده است. برای جلوگیری از حذف تغییرات، صفحه را تازه‌سازی و اطلاعات جدید را دریافت کنید.' });
-    const result = db.prepare('UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module=? AND id=? AND version=?')
-      .run(JSON.stringify(data),req.user.id,req.params.module,req.params.id,current.version);
-    if (!result.changes) return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
-    audit(req.user,'update',req.params.module,req.params.id);
-    if(req.params.module==='app-state'){
-      const previousSnapshot=JSON.parse(current.data_json).snapshot||{};
-      const nextSnapshot=data.snapshot||{};
-      for(const event of collectWorkflowTransitions(previousSnapshot,nextSnapshot)){
-        audit(req.user,'workflow_transition',event.kind,event.id,`${event.number} | ${event.fromStatus||'ایجاد'} → ${event.toStatus} | ${event.note}`);
+    const save=db.transaction(()=>{
+      const result = db.prepare('UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module=? AND id=? AND version=?')
+        .run(JSON.stringify(data),req.user.id,req.params.module,req.params.id,current.version);
+      if(!result.changes)return false;
+      if(req.params.module==='app-state'){
+        syncWarehouseStore(db,data.snapshot||{});
+        const previousSnapshot=JSON.parse(current.data_json).snapshot||{};
+        const nextSnapshot=data.snapshot||{};
+        for(const event of collectWorkflowTransitions(previousSnapshot,nextSnapshot)){
+          audit(req.user,'workflow_transition',event.kind,event.id,`${event.number} | ${event.fromStatus||'ایجاد'} → ${event.toStatus} | ${event.note}`);
+        }
       }
-    }
+      audit(req.user,'update',req.params.module,req.params.id);
+      return true;
+    });
+    if(!save())return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
     res.json({ id:req.params.id, ...data, _version:current.version+1 });
-  }))));
+  })))));
 });
 app.delete('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
@@ -532,14 +580,14 @@ app.get('/api/stock-ledger/balances', auth, (req,res) => {
   const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
   if(req.user.role==='storekeeper'&&req.query.warehouse&&!warehouses.includes(String(req.query.warehouse)))return res.status(403).json({error:'به این انبار دسترسی ندارید.'});
   if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
-  res.json(getStockBalances(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse, warehouses }));
+  res.json(getStockBalances(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse, warehouses }).map(row=>{const reservedQuantity=getReservedQuantity(db,row.itemCode,row.warehouse);return {...row,reservedQuantity,availableQuantity:Math.max(0,row.balance-reservedQuantity)};}));
 });
 app.get('/api/stock-ledger/valuation', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده ارزش موجودی ندارید.'});
   const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
   if(req.user.role==='storekeeper'&&req.query.warehouse&&!warehouses.includes(String(req.query.warehouse)))return res.status(403).json({error:'به این انبار دسترسی ندارید.'});
   if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
-  res.json(getStockValuation(db, {itemCode:req.query.itemCode,warehouse:req.query.warehouse,warehouses}));
+  res.json(getStockValuation(db, {itemCode:req.query.itemCode,warehouse:req.query.warehouse,warehouses}).map(row=>{const reservedQuantity=getReservedQuantity(db,row.itemCode,row.warehouse);return {...row,reservedQuantity,availableQuantity:Math.max(0,row.balance-reservedQuantity)};}));
 });
 app.get('/api/stock-ledger/movements', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده گردش موجودی ندارید.'});
@@ -550,10 +598,23 @@ app.get('/api/stock-ledger/movements', auth, (req,res) => {
 });
 app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   if (!['manager','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'ثبت گردش موجودی فقط در اختیار مدیر معدن و انباردار است.'});
-  const allowedSources = ['receipt','issue','transfer','stocktake','machine_usage','fuel_usage','opening_balance','reversal'];
+  const allowedSources = ['receipt','issue','transfer','stocktake','machine_usage','fuel_usage','opening_balance'];
   if (!allowedSources.includes(req.body?.sourceType)) return res.status(400).json({error:'نوع گردش موجودی مجاز نیست.'});
   if (['opening_balance','reversal','stocktake'].includes(req.body.sourceType) && req.user.role !== 'manager')
     return res.status(403).json({error:'ثبت مانده افتتاحیه، سند اصلاحی و اعمال انبارگردانی فقط در اختیار مدیر معدن است.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const masterSnapshot=masterRow?JSON.parse(masterRow.data_json).snapshot||{}:{};
+  const masterItems=Array.isArray(masterSnapshot.masterState?.items)?masterSnapshot.masterState.items:[];
+  const submittedLines=Array.isArray(req.body?.lines)?req.body.lines:[];
+  if(!masterRow||!submittedLines.length)return res.status(409).json({error:'فهرست پایه کالاها و انبارها در سرور آماده نیست.'});
+  for(const line of submittedLines){
+    const item=masterItems.find(row=>String(row?.code||'')===String(line?.itemCode||''));
+    if(!item)return res.status(409).json({error:'کالای ثبت‌شده در دفتر گردش در فهرست رسمی کالاهای معدن وجود ندارد.'});
+    if(String(item.name||'').trim()!==String(line.itemName||'').trim()||String(item.unit||'').trim()!==String(line.unit||'').trim())
+      return res.status(409).json({error:'نام یا واحد کالا با شناسنامه رسمی کالا مطابقت ندارد.'});
+    if(!warehouseNames.includes(String(line.warehouse||'')))
+      return res.status(400).json({error:'انبار انتخاب‌شده در ساختار رسمی پنج‌گانه انبار معدن تعریف نشده است.'});
+  }
   if(req.user.role==='storekeeper'){
     const allowed=assignedWarehouses(req.user.id);
     if(!allowed.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
@@ -564,8 +625,10 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
     const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
     const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
     const session=(snapshot.stocktakeState?.sessions||[]).find(item=>String(item.id)===String(req.body.sourceId));
-    if(!session||session.status==='اصلاح‌شده'||String(session.no||'')!==String(req.body.documentNo||'')||String(session.date||'')!==String(req.body.date||''))
+    const alreadyPosted=Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get('stocktake',String(req.body.sourceId)));
+    if(!session||(session.status==='اصلاح‌شده'&&!alreadyPosted)||String(session.no||'')!==String(req.body.documentNo||'')||String(session.date||'')!==String(req.body.date||''))
       return res.status(409).json({error:'برگه انبارگردانی معتبر یا در وضعیت قابل اعمال نیست.'});
+    if(!alreadyPosted){
     const balances=getStockBalances(db);
     const expected=(session.lines||[]).filter(line=>!line.applied&&line.actual!==null&&line.actual!==undefined).flatMap(line=>{
       const current=Number(balances.find(item=>item.itemCode===line.itemCode&&item.warehouse===session.store)?.balance||0);
@@ -580,6 +643,7 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
         String(candidate.direction).toUpperCase()===line.direction&&Math.abs(Number(candidate.quantity)-line.quantity)<1e-8;
     });
     if(!matches)return res.status(409).json({error:'مقادیر اصلاح انبارگردانی با اختلاف واقعی دفتر گردش مطابقت ندارند.'});
+    }
   }
   if(['receipt','issue','transfer'].includes(req.body.sourceType)){
     const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
@@ -590,7 +654,9 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
     if(!doc)return res.status(409).json({error:'سند مرجع برای ثبت گردش در سامانه پیدا نشد.'});
     if(type!=='transfer'&&req.user.role!=='manager')return res.status(403).json({error:'ثبت گردش رسید و حواله فقط پس از تأیید مدیر معدن مجاز است.'});
     const expectedStatus=type==='transfer'?'dispatched':'در انتظار تأیید';
-    if(doc.status!==expectedStatus)return res.status(409).json({error:'وضعیت سند برای ثبت این گردش معتبر نیست.'});
+    const targetStatus=type==='receipt'?'تأیید شده':type==='issue'?'آماده تحویل':'completed';
+    const alreadyPosted=Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(type,String(req.body.sourceId)));
+    if(doc.status!==expectedStatus&&!(alreadyPosted&&doc.status===targetStatus))return res.status(409).json({error:'وضعیت سند برای ثبت این گردش معتبر نیست.'});
     if(String(doc.no||'')!==String(req.body.documentNo||'')||String(doc.date||'')!==String(req.body.date||''))return res.status(409).json({error:'شماره یا تاریخ تراکنش با سند مرجع مطابقت ندارد.'});
     const expected=type==='transfer'?(doc.lines||[]).flatMap(line=>[
       {itemCode:line.code,itemName:line.name,unit:line.unit,warehouse:doc.source,direction:'OUT',quantity:Number(line.qty)},
@@ -604,20 +670,227 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
         String(candidate.direction).toUpperCase()===line.direction&&Math.abs(Number(candidate.quantity)-line.quantity)<1e-8;
     });
     if(!matches)return res.status(409).json({error:'اقلام و مقادیر گردش با سند مرجع مطابقت ندارند.'});
-    if(type==='transfer'){
+    if(type==='transfer'&&!alreadyPosted){
       const lastActor=(doc.history||[]).at(-1)?.user;
       if(lastActor&&(lastActor===req.user.fullName||lastActor===req.user.username))return res.status(403).json({error:'تحویل‌گیرنده مقصد باید با تحویل‌دهنده مبدأ متفاوت باشد.'});
     }
   }
   try {
-    const result = createStockTransaction(db, req.body, req.user.id);
-    audit(req.user,'post_stock_transaction','stock-ledger',result.id, result.sourceType + ':' + result.sourceId);
+    const commit = db.transaction(() => {
+      const stateRow=db.prepare("SELECT data_json,version FROM records WHERE module='app-state' AND id='singleton'").get();
+      if(!stateRow)throw Object.assign(new Error('مخزن اصلی اطلاعات برای ثبت عملیات موجود نیست.'),{status:409});
+      const stateData=JSON.parse(stateRow.data_json);
+      const snapshot=stateData.snapshot||{};
+      validateUnreservedOutflow(db,req.body.lines,req.body.sourceType,String(req.body.sourceId||''));
+      const result=createStockTransaction(db,req.body,req.user.id);
+      consumeReservationsForSource(db,req.body.sourceType,String(req.body.sourceId||''),req.user.id);
+      applyStockCommandToSnapshot(snapshot,req.body,req.user);
+      const balances=getStockBalances(db);
+      const balanceMap=new Map(balances.map(row=>[String(row.itemCode)+'\\u0000'+String(row.warehouse),Number(row.balance)]));
+      for(const item of snapshot.masterState?.items||[]){
+        item.stockByStore=Object.fromEntries(warehouseNames.map(warehouse=>[warehouse,balanceMap.get(String(item.code)+'\\u0000'+warehouse)||0]));
+      }
+      snapshot.savedAt=new Date().toISOString();
+      stateData.snapshot=snapshot;
+      syncWarehouseStore(db,snapshot);
+      const update=db.prepare("UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module='app-state' AND id='singleton' AND version=?")
+        .run(JSON.stringify(stateData),req.user.id,stateRow.version);
+      if(!update.changes)throw Object.assign(new Error('اطلاعات مرکزی هم‌زمان تغییر کرده است؛ عملیات ثبت نشد.'),{status:409});
+      audit(req.user,'post_stock_transaction','stock-ledger',result.id,result.sourceType+':'+result.sourceId);
+      return {...result,snapshotVersion:stateRow.version+1};
+    });
+    const result=commit();
     res.status(201).json(result);
   } catch(error) {
     if (error.status) return res.status(error.status).json({error:error.message});
     if (String(error.code || '').includes('CONSTRAINT')) return res.status(409).json({error:'سند گردش موجودی تکراری یا نامعتبر است.'});
     throw error;
   }
+});
+
+function refreshSnapshotLedgerMirror(actor){
+  const row=db.prepare("SELECT data_json,version FROM records WHERE module='app-state' AND id='singleton'").get();
+  if(!row)throw Object.assign(new Error('مخزن اصلی اطلاعات برای همگام‌سازی موجودی موجود نیست.'),{status:409});
+  const data=JSON.parse(row.data_json),snapshot=data.snapshot||{};
+  const balances=getStockBalances(db);
+  const balanceMap=new Map(balances.map(item=>[String(item.itemCode)+'\\u0000'+String(item.warehouse),Number(item.balance)]));
+  for(const item of snapshot.masterState?.items||[])
+    item.stockByStore=Object.fromEntries(warehouseNames.map(warehouse=>[warehouse,balanceMap.get(String(item.code)+'\\u0000'+warehouse)||0]));
+  snapshot.savedAt=new Date().toISOString();
+  data.snapshot=snapshot;
+  syncWarehouseStore(db,snapshot);
+  const updated=db.prepare("UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module='app-state' AND id='singleton' AND version=?")
+    .run(JSON.stringify(data),actor.id,row.version);
+  if(!updated.changes)throw Object.assign(new Error('هم‌زمان اطلاعات مرکزی تغییر کرده است؛ عملیات لغو شد.'),{status:409});
+  return row.version+1;
+}
+
+app.get('/api/procurement/suppliers',auth,permit('procurement','read'),(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده تأمین‌کنندگان ندارید.'});
+  res.json(listSuppliers(db));
+});
+app.post('/api/procurement/suppliers',auth,permit('procurement','create'),(req,res)=>{
+  if(req.user.role!=='manager')return res.status(403).json({error:'تعریف تأمین‌کننده فقط در اختیار مدیر معدن است.'});
+  try{const supplier=createSupplier(db,req.body||{},req.user.id);audit(req.user,'create_supplier','procurement',supplier.id,supplier.code);res.status(201).json(supplier);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'کد تأمین‌کننده تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.get('/api/procurement/orders',auth,permit('procurement','read'),(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده سفارش‌های خرید ندارید.'});
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):warehouseNames;
+  if(!warehouses.length)return res.status(403).json({error:'برای حساب شما انباری مجاز نشده است.'});
+  res.json(listPurchaseOrders(db,warehouses));
+});
+app.get('/api/procurement/orders/:id',auth,permit('procurement','read'),(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده سفارش خرید ندارید.'});
+  const order=getPurchaseOrder(db,String(req.params.id));
+  if(!order)return res.status(404).json({error:'سفارش خرید پیدا نشد.'});
+  if(!canUseWarehouse(req.user,order.warehouse))return res.status(403).json({error:'به انبار این سفارش دسترسی ندارید.'});
+  res.json(order);
+});
+app.post('/api/procurement/orders',auth,permit('procurement','create'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت سفارش خرید برای این نقش مجاز نیست.'});
+  const warehouse=String(req.body?.warehouse||'');
+  if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده برای سفارش خرید دسترسی ندارید.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const snapshot=masterRow?JSON.parse(masterRow.data_json).snapshot||{}:{};
+  const items=snapshot.masterState?.items||[], machines=snapshot.machineState?.machines||[];
+  try{const order=createPurchaseOrder(db,req.body||{},req.user.id,warehouseNames,items,machines);audit(req.user,'create_purchase_order','procurement',order.id,order.number);res.status(201).json(order);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره سفارش یا ترکیب اقلام تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/procurement/orders/:id/approve',auth,permit('procurement','approve'),(req,res)=>{
+  if(req.user.role!=='manager')return res.status(403).json({error:'تصویب سفارش خرید فقط در اختیار مدیر معدن است.'});
+  try{const order=approvePurchaseOrder(db,String(req.params.id),req.user.id);audit(req.user,'approve_purchase_order','procurement',order.id,order.number);res.json(order);}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/procurement/orders/:id/receive',auth,permit('procurement','update'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت رسید خرید برای این نقش مجاز نیست.'});
+  const order=getPurchaseOrder(db,String(req.params.id));
+  if(!order)return res.status(404).json({error:'سفارش خرید پیدا نشد.'});
+  if(!canUseWarehouse(req.user,order.warehouse))return res.status(403).json({error:'به انبار این سفارش دسترسی ندارید.'});
+  try{
+    const commit=db.transaction(()=>{
+      const result=receivePurchaseOrder(db,order.id,req.body||{},req.user.id);
+      const snapshotVersion=refreshSnapshotLedgerMirror(req.user);
+      audit(req.user,'receive_purchase_order','procurement',order.id,result.receiptNo);
+      return {...result,snapshotVersion};
+    });
+    res.status(201).json(commit());
+  }catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره رسید خرید تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+
+app.get('/api/repairs',auth,permit('repairs','read'),(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده پرونده‌های تعمیرات ندارید.'});
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):warehouseNames;
+  if(!warehouses.length)return res.status(403).json({error:'برای حساب شما انباری مجاز نشده است.'});
+  res.json(listRepairOrders(db,warehouses));
+});
+app.post('/api/repairs',auth,permit('repairs','create'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت درخواست تعمیرات برای این نقش مجاز نیست.'});
+  const warehouse=String(req.body?.warehouse||'');
+  if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده برای تعمیرات دسترسی ندارید.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const snapshot=masterRow?JSON.parse(masterRow.data_json).snapshot||{}:{};
+  const items=snapshot.masterState?.items||[], machines=snapshot.machineState?.machines||[];
+  try{const row=createRepairOrder(db,req.body||{},req.user.id,warehouseNames,items,machines);audit(req.user,'create_repair_order','repairs',row.id,row.number);res.status(201).json(row);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره درخواست تعمیرات تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/repairs/:id/approve',auth,permit('repairs','approve'),(req,res)=>{
+  if(req.user.role!=='manager')return res.status(403).json({error:'تصویب درخواست تعمیرات فقط در اختیار مدیر معدن است.'});
+  try{const row=approveRepairOrder(db,String(req.params.id),req.user.id);audit(req.user,'approve_repair_order','repairs',row.id,row.number);res.json(row);}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/repairs/:id/dispatch',auth,permit('repairs','update'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ارسال کالا برای تعمیر برای این نقش مجاز نیست.'});
+  const current=getRepairOrder(db,String(req.params.id));
+  if(!current)return res.status(404).json({error:'درخواست تعمیرات پیدا نشد.'});
+  if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این درخواست تعمیرات دسترسی ندارید.'});
+  try{
+    const result=db.transaction(()=>{
+      const posted=dispatchRepairOrder(db,current.id,req.body||{},req.user.id);
+      const snapshotVersion=refreshSnapshotLedgerMirror(req.user);
+      audit(req.user,'dispatch_repair_order','repairs',current.id,current.number);
+      return {...posted,snapshotVersion};
+    })();
+    res.status(201).json(result);
+  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/repairs/:id/receive',auth,permit('repairs','update'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دریافت کالای تعمیرشده برای این نقش مجاز نیست.'});
+  const current=getRepairOrder(db,String(req.params.id));
+  if(!current)return res.status(404).json({error:'درخواست تعمیرات پیدا نشد.'});
+  if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این درخواست تعمیرات دسترسی ندارید.'});
+  try{
+    const result=db.transaction(()=>{
+      const received=receiveRepairOrder(db,current.id,req.body||{},req.user.id);
+      const snapshotVersion=refreshSnapshotLedgerMirror(req.user);
+      audit(req.user,'receive_repair_order','repairs',current.id,received.receipt.receiptNo);
+      return {...received,snapshotVersion};
+    })();
+    res.status(201).json(result);
+  }catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره رسید تعمیرات تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+
+app.get('/api/stock-reservations',auth,permit('procurement','read'),(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده رزروهای موجودی ندارید.'});
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):warehouseNames;
+  if(!warehouses.length)return res.status(403).json({error:'برای حساب شما انباری مجاز نشده است.'});
+  res.json(listStockReservations(db,warehouses));
+});
+app.post('/api/stock-reservations',auth,permit('procurement','create'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'رزرو موجودی برای این نقش مجاز نیست.'});
+  const warehouse=String(req.body?.warehouse||'');
+  if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده دسترسی ندارید.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
+  if(!items.some(item=>String(item.code)===String(req.body?.itemCode)))return res.status(409).json({error:'کالای رزرو در شناسنامه رسمی معدن وجود ندارد.'});
+  try{const reservation=createStockReservation(db,req.body||{},req.user.id,warehouseNames);audit(req.user,'reserve_stock','stock-reservations',reservation.id,reservation.item_code+' | '+reservation.quantity);res.status(201).json(reservation);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'برای این سند و کالا قبلاً رزرو فعال ثبت شده است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/stock-reservations/:id/release',auth,permit('procurement','update'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'آزادسازی رزرو برای این نقش مجاز نیست.'});
+  const current=db.prepare('SELECT * FROM stock_reservations WHERE id=?').get(String(req.params.id));
+  if(!current)return res.status(404).json({error:'رزرو موجودی پیدا نشد.'});
+  if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این رزرو دسترسی ندارید.'});
+  try{const row=closeStockReservation(db,current.id,req.user.id,'released');audit(req.user,'release_stock_reservation','stock-reservations',row.id);res.json(row);}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+
+app.get('/api/stock-returns',auth,permit('procurement','read'),(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده برگشت کالا ندارید.'});
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):warehouseNames;
+  if(!warehouses.length)return res.status(403).json({error:'برای حساب شما انباری مجاز نشده است.'});
+  res.json(listStockReturns(db,warehouses));
+});
+app.post('/api/stock-returns',auth,permit('procurement','create'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت برگشت کالا برای این نقش مجاز نیست.'});
+  const warehouse=String(req.body?.warehouse||'');
+  if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده دسترسی ندارید.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
+  try{const record=createStockReturn(db,req.body||{},req.user.id,warehouseNames,items);audit(req.user,'create_stock_return','stock-returns',record.id,record.return_no);res.status(201).json(record);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره برگشت کالا تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/stock-returns/:id/approve',auth,permit('procurement','approve'),(req,res)=>{
+  if(req.user.role!=='manager')return res.status(403).json({error:'تصویب برگشت کالا فقط در اختیار مدیر معدن است.'});
+  try{const row=approveStockReturn(db,String(req.params.id),req.user.id);audit(req.user,'approve_stock_return','stock-returns',row.id,row.return_no);res.json(row);}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/stock-returns/:id/post',auth,permit('procurement','update'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت نهایی برگشت کالا برای این نقش مجاز نیست.'});
+  const current=getStockReturn(db,String(req.params.id));
+  if(!current)return res.status(404).json({error:'سند برگشت کالا پیدا نشد.'});
+  if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این برگشت کالا دسترسی ندارید.'});
+  try{
+    const commit=db.transaction(()=>{
+      if(current.return_type==='to_supplier')validateUnreservedOutflow(db,current.lines.map(line=>({itemCode:line.item_code,warehouse:current.warehouse,direction:'OUT',quantity:line.quantity})),'return_out',current.id);
+      const result=postStockReturn(db,current.id,req.user.id);
+      if(current.return_type==='to_supplier')consumeReservationsForSource(db,'return_out',current.id,req.user.id);
+      const snapshotVersion=refreshSnapshotLedgerMirror(req.user);
+      audit(req.user,'post_stock_return','stock-returns',current.id,current.return_no);
+      return {...result,snapshotVersion};
+    });
+    res.status(201).json(commit());
+  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 
 const attachmentDir = path.join(dataDir,'attachments');
@@ -690,10 +963,15 @@ app.get('/api/backups/:filename', auth, async (req,res) => {
 
 app.get('/api/workflow/inbox', auth, permit('app-state','read'), (req,res) => {
   const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
-  const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+  let snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+  const role=req.user.role;
+  if(role==='storekeeper'){
+    const warehouses=assignedWarehouses(req.user.id);
+    if(!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
+    snapshot=projectSnapshotForUser(loadWarehouseStore(db,snapshot,warehouses),req.user,warehouses);
+  }
   const items=[];
   const add=(kind,rows,predicate,action)=>{for(const doc of Array.isArray(rows)?rows:[])if(predicate(doc))items.push({kind,id:String(doc.id||''),number:String(doc.no||doc.number||doc.id||''),date:String(doc.date||''),status:String(doc.status||''),title:String(doc.title||doc.party||doc.requester||''),action});};
-  const role=req.user.role;
   if(role==='manager'||role==='accountant'){
     add('receipt',snapshot.inventoryDocState?.receipt,d=>d.status==='در انتظار تأیید','تأیید رسید');
     add('issue',snapshot.inventoryDocState?.issue,d=>d.status==='در انتظار تأیید','تأیید حواله');
@@ -710,11 +988,13 @@ app.get('/api/workflow/inbox', auth, permit('app-state','read'), (req,res) => {
 
 app.get('/api/workflow/events', auth, permit('app-state','read'), (req,res) => {
   const limit=Math.max(1,Math.min(1000,Number(req.query.limit)||200));
-  const rows=db.prepare("SELECT username,action AS eventType,module AS documentType,record_id AS documentId,details,created_at AS createdAt FROM audit_logs WHERE action='workflow_transition' ORDER BY id DESC LIMIT ?").all(limit);
-  res.json(rows);
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):[];
+  if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
+  res.json(listWorkflowEvents(db,req.user,warehouses,limit));
 });
 
-app.get('/api/audit', auth, permit('settings','read'), (req,res) => {
+app.get('/api/audit', auth, (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'گزارش رویدادهای امنیتی فقط در اختیار مدیر معدن است.'});
   const rows = db.prepare('SELECT username,action,module,record_id,details,created_at FROM audit_logs ORDER BY id DESC LIMIT 500').all();
   res.json(rows);
 });
