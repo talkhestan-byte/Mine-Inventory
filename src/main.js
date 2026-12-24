@@ -450,6 +450,7 @@ async function loadCentralUsers() {
 }
 let centralSnapshotReady=false;
 let centralSnapshotExists=false;
+let centralSnapshotVersion=1;
 let centralSnapshotQueue=Promise.resolve();
 function applyCentralSnapshot(snapshot){
  if(!snapshot||typeof snapshot!=='object')return;
@@ -467,15 +468,15 @@ function currentCentralSnapshot(){
 async function loadCentralSnapshot(){
  const rows=await api.list('app-state');
  const row=rows.find(x=>x.id==='singleton');
- if(row?.snapshot){applyCentralSnapshot(row.snapshot);centralSnapshotExists=true;}
+ if(row?.snapshot){applyCentralSnapshot(row.snapshot);centralSnapshotExists=true;centralSnapshotVersion=Number(row._version)||1;}
  centralSnapshotReady=true;
 }
 function persistCentralSnapshot(){
  if(!centralServerMode||!centralSession||centralSession.role==='accountant'||!centralSnapshotReady)return;
  centralSnapshotQueue=centralSnapshotQueue.then(async()=>{
   const snapshot=currentCentralSnapshot();
-  if(centralSnapshotExists)await api.update('app-state','singleton',{snapshot});
-  else {await api.create('app-state','singleton',{snapshot});centralSnapshotExists=true;}
+  if(centralSnapshotExists){const result=await api.update('app-state','singleton',{snapshot},centralSnapshotVersion);centralSnapshotVersion=Number(result._version)||centralSnapshotVersion+1;}
+  else {await api.create('app-state','singleton',{snapshot});centralSnapshotExists=true;centralSnapshotVersion=1;}
  }).catch(error=>{console.error('Central data save failed:',error);alert('ذخیره اطلاعات در سرور انجام نشد: '+error.message);});
  return centralSnapshotQueue;
 }
@@ -502,10 +503,10 @@ async function initializeCentralServer() {
 if(centralServerMode) initializeCentralServer();
 document.addEventListener('click',event=>{
  if(!centralServerMode||!centralSnapshotReady||!event.target.closest('.content'))return;
- if(event.target.closest('.central-auth'))return;
+ if(!event.target.closest('[data-save-item],[data-save-group],[data-save-location],[data-set-company-save],[data-set-dept-add],[data-set-dept-del],[data-set-unit-add],[data-set-unit-del],[data-set-number-save],[data-set-control-save],[data-set-backup-save],[data-inv-save],[data-inv-finalize],[data-inv-delivery-save],[data-req-save],[data-req-decision],[data-req-buy-save],[data-req-bought],[data-mach-save],[data-mach-usage-save],[data-fuel-save],[data-count-start],[data-count-save-lines],[data-count-approve]'))return;
  queueMicrotask(()=>persistCentralSnapshot());
 });
 document.addEventListener('change',event=>{
- if(!centralServerMode||!centralSnapshotReady||!event.target.closest('.content'))return;
+ if(!centralServerMode||!centralSnapshotReady||!event.target.matches('[data-count-actual]'))return;
  queueMicrotask(()=>persistCentralSnapshot());
 });
