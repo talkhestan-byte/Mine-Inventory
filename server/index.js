@@ -191,30 +191,54 @@ function validateLedgerSnapshotWrite(req,res,next){
   next();
 }
 function validateAppStateWrite(req,res,next){
-  if(req.params.module!=='app-state'||req.user.role!=='storekeeper')return next();
+  if(req.params.module!=='app-state')return next();
   const incoming=req.body?.data?.snapshot;
   if(!incoming||typeof incoming!=='object')return res.status(400).json({error:'ساختار اطلاعات انبار نامعتبر است.'});
   const currentRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
-  if(!currentRow)return res.status(403).json({error:'ایجاد اطلاعات پایه سامانه فقط در اختیار مدیر معدن است.'});
-  const current=JSON.parse(currentRow.data_json).snapshot||{};
-  if(!sameJson(incoming.inventorySettings,current.inventorySettings))return res.status(403).json({error:'تغییر تنظیمات سامانه فقط در اختیار مدیر معدن است.'});
-  const oldReq=new Map((current.stockRequestState||[]).map(x=>[x.id,x]));
-  for(const item of incoming.stockRequestState||[]){
-    const old=oldReq.get(item.id);
+  const current=currentRow?JSON.parse(currentRow.data_json).snapshot||{}:{};
+  if(req.user.role==='storekeeper'&&!currentRow)return res.status(403).json({error:'ایجاد اطلاعات پایه سامانه فقط در اختیار مدیر معدن است.'});
+  if(req.user.role==='storekeeper'&&!sameJson(incoming.inventorySettings,current.inventorySettings))
+    return res.status(403).json({error:'تغییر تنظیمات سامانه فقط در اختیار مدیر معدن است.'});
+  const oldRequests=new Map((current.stockRequestState||[]).map(item=>[String(item.id),item]));
+  const nextRequests=Array.isArray(incoming.stockRequestState)?incoming.stockRequestState:[];
+  for(const item of nextRequests){
+    const id=String(item.id||''),old=oldRequests.get(id);
     const history=Array.isArray(item.history)?item.history:[];
     const oldHistory=Array.isArray(old?.history)?old.history:[];
     if(!old){
-      if(item.status!=='در انتظار بررسی'||(item.reviewNote||'')!==''||
-         history.some(h=>h.user!==req.user.fullName&&h.user!==req.user.username&&!(req.user.role==='storekeeper'&&h.user==='انباردار')))
-        return res.status(403).json({error:'درخواست جدید باید بدون تصمیم مدیریتی و با هویت ثبت‌کننده ایجاد شود.'});
+      if(!['manager','storekeeper'].includes(req.user.role)||item.status!=='در انتظار بررسی'||
+         item.purchaseStatus!=='در انتظار تصمیم مدیر'||history.length!==1||
+         history.some(event=>event.user!==req.user.fullName&&event.user!==req.user.username&&event.user!=='انباردار'))
+        return res.status(403).json({error:'درخواست جدید باید با وضعیت اولیه و هویت ثبت‌کننده مجاز ایجاد شود.'});
       continue;
     }
-    if(!sameJson(item.status,old.status)||!sameJson(item.reviewNote,old.reviewNote)||
-       history.length<oldHistory.length||!sameJson(history.slice(0,oldHistory.length),oldHistory)||
-       history.slice(oldHistory.length).some(h=>h.user!==req.user.fullName&&h.user!==req.user.username&&!(req.user.role==='storekeeper'&&h.user==='انباردار')))
-      return res.status(403).json({error:'تغییر تصمیم یا سوابق قبلی درخواست فقط در اختیار مدیر معدن است.'});
+    const immutableFields=['no','date','person','unit','itemCode','itemName','itemUnit','qty','store','priority','needed','reason','images'];
+    if(immutableFields.some(key=>!sameJson(item[key],old[key])))
+      return res.status(403).json({error:'مشخصات اصلی درخواست ثبت‌شده قابل تغییر نیست؛ برای اصلاح، درخواست جدید ثبت کنید.'});
+    if(history.length<oldHistory.length||!sameJson(history.slice(0,oldHistory.length),oldHistory))
+      return res.status(403).json({error:'تاریخچه درخواست قابل حذف یا ویرایش نیست.'});
+    if(history.slice(oldHistory.length).some(event=>event.user!==req.user.fullName&&event.user!==req.user.username&&event.user!=='انباردار'))
+      return res.status(403).json({error:'هویت ثبت‌کننده رویداد جدید با کاربر واردشده مطابقت ندارد.'});
+    if(item.status!==old.status){
+      if(req.user.role!=='manager'||old.status!=='در انتظار بررسی'||!['تأیید شده','نیازمند اصلاح','رد شده'].includes(item.status))
+        return res.status(403).json({error:'تغییر وضعیت درخواست فقط در مرحله و اختیار مجاز امکان‌پذیر است.'});
+    }
+    if(item.reviewNote!==old.reviewNote&&req.user.role!=='manager')
+      return res.status(403).json({error:'ثبت نظر بررسی فقط در اختیار مدیر معدن است.'});
+    if(item.purchaseStatus!==old.purchaseStatus){
+      const transitions={
+        'در انتظار تصمیم مدیر':['در حال خرید توسط انباردار','ارجاع دستی به مسئول خرید'],
+        'در حال خرید توسط انباردار':['خرید انجام‌شده؛ در انتظار ثبت رسید انبار'],
+        'ارجاع دستی به مسئول خرید':['خرید انجام‌شده؛ در انتظار ثبت رسید انبار']
+      };
+      if(!['manager','storekeeper'].includes(req.user.role)||!(transitions[old.purchaseStatus]||[]).includes(item.purchaseStatus))
+        return res.status(403).json({error:'تغییر وضعیت تأمین کالا خارج از گردش مجاز است.'});
+    }
   }
-  for(const old of current.stockRequestState||[])if(!(incoming.stockRequestState||[]).some(x=>x.id===old.id))return res.status(403).json({error:'حذف درخواست‌های ثبت‌شده مجاز نیست.'});
+  for(const old of current.stockRequestState||[]){
+    if(!nextRequests.some(item=>String(item.id)===String(old.id)))
+      return res.status(403).json({error:'حذف درخواست ثبت‌شده مجاز نیست.'});
+  }
   next();
 }
 
