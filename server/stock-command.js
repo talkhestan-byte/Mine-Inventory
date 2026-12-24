@@ -4,11 +4,15 @@ function fail(message, status = 409) {
   throw error;
 }
 
-function appendHistory(document, action, actor) {
+function appendHistory(document, action, actor, supplied) {
   const history = Array.isArray(document.history) ? document.history : [];
   const last = history.at(-1);
   if (last?.action === action && last?.user === actor) return;
-  document.history = [...history, { action, time: new Date().toISOString(), user: actor }];
+  if (supplied) {
+    if (supplied.action !== action || supplied.user !== actor || typeof supplied.time !== 'string' && typeof supplied.at !== 'string')
+      fail('رویداد تاریخچه باید با هویت و عملیات کاربر واردشده مطابقت داشته باشد.', 403);
+    document.history = [...history, supplied];
+  } else document.history = [...history, { action, time: new Date().toISOString(), user: actor }];
 }
 
 function findById(rows, id) {
@@ -31,7 +35,7 @@ export function applyStockCommandToSnapshot(snapshot, input, actor) {
     if (String(doc.no || '') !== String(input.documentNo || '') || String(doc.date || '') !== String(input.date || ''))
       fail('شماره یا تاریخ تراکنش با سند مرجع مطابقت ندارد.');
     doc.status = target;
-    appendHistory(doc, sourceType === 'receipt' ? 'تأیید نهایی رسید و ثبت گردش موجودی' : 'تأیید حواله و آماده‌سازی تحویل', actorName);
+    appendHistory(doc, sourceType === 'receipt' ? 'تأیید نهایی رسید و ثبت گردش موجودی' : 'تأیید حواله و آماده‌سازی تحویل', actorName, input.historyEvent);
     return true;
   }
 
@@ -51,7 +55,7 @@ export function applyStockCommandToSnapshot(snapshot, input, actor) {
     doc.receiveNote = String(completion.receiveNote || '');
     doc.status = 'completed';
     doc.completedAt = new Date().toISOString();
-    appendHistory(doc, 'تأیید دریافت کامل و ثبت انتقال در کاردکس دو انبار', actorName);
+    appendHistory(doc, 'تأیید دریافت کامل همه اقلام و ثبت انتقال در کاردکس دو انبار', actorName, input.historyEvent);
     return true;
   }
 
