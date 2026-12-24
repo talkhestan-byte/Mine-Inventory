@@ -99,3 +99,14 @@
 .brand{max-width:760px!important}
 @media(max-width:900px){.topbar{grid-template-columns:minmax(0,1fr) minmax(0,48%) minmax(0,1fr)!important}.brand{min-width:0!important}}
 @media(max-width:700px){.topbar{grid-template-columns:minmax(0,1fr) minmax(0,55%) minmax(0,1fr)!important}.brand{width:100%!important}}
+
+
+/* Refined Zarinsand visual identity: clear, wide masthead and vivid navigation symbols. */
+.topbar{min-height:112px;height:112px;padding-inline:24px;background:linear-gradient(110deg,#081b1d 0%,#102f2d 52%,#071719 100%);border-bottom:2px solid #c9a449}
+.brand{margin-inline:auto;min-width:0;justify-content:center;flex:1}
+.brand img{display:block;width:min(440px,42vw);height:104px;max-width:100%;object-fit:contain;object-position:center;image-rendering:auto;filter:drop-shadow(0 2px 7px #0009)}
+.sidebar a{transition:background .16s ease,color .16s ease}
+.sidebar a span{display:inline-grid;place-items:center;min-width:28px;height:28px;border-radius:8px;background:#ffffff12;color:#f2d17a;text-shadow:0 1px 3px #0008;font-size:19px}
+.sidebar a:nth-child(2) span{color:#69d5ef}.sidebar a:nth-child(3) span{color:#a9d77b}.sidebar a:nth-child(4) span{color:#72d7a2}.sidebar a:nth-child(5) span{color:#ff9b83}.sidebar a:nth-child(6) span{color:#83c6ff}.sidebar a:nth-child(7) span{color:#e9a8ff}.sidebar a:nth-child(8) span{color:#ffd36b}.sidebar a:nth-child(9) span{color:#9bc5ff}.sidebar a:nth-child(10) span{color:#8de0d1}.sidebar a:nth-child(11) span{color:#f3c76e}.sidebar a:nth-child(12) span{color:#c6a9ff}
+.sidebar a.selected span{background:#173f35;color:#ffe29a}
+@media(max-width:700px){.topbar{height:76px;min-height:76px;padding:0 8px}.brand img{width:min(220px,42vw);height:70px}}
