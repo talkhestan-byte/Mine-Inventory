@@ -42,6 +42,21 @@ function mergeScopedRows(currentRows, incomingRows, predicate, label) {
   return [...hidden.map(clone), ...incoming.map(clone)];
 }
 
+function mergeTransferRows(currentRows, incomingRows, allowed) {
+  const current = Array.isArray(currentRows) ? currentRows : [];
+  const previous = new Map(current.map(row => [rowId(row), row]));
+  for (const row of Array.isArray(incomingRows) ? incomingRows : []) {
+    const id = rowId(row);
+    const old = previous.get(id);
+    if (!old && (!allowed.has(String(row?.source ?? '')) || !allowed.has(String(row?.destination ?? '')))) {
+      const error = new Error('ثبت انتقال جدید فقط بین انبارهای مجاز حساب شما امکان‌پذیر است.');
+      error.status = 403;
+      throw error;
+    }
+  }
+  return mergeScopedRows(currentRows, incomingRows, row => isTransferRow(row, allowed), 'انتقال بین انبارها');
+}
+
 function projectMasterState(masterState, allowed) {
   const master = clone(masterState || {});
   if (Array.isArray(master.items)) {
@@ -158,8 +173,7 @@ export function mergeSnapshotForUser(currentSnapshot, incomingSnapshot, user, as
   }
   if (current.transferState || incoming.transferState) {
     merged.transferState = { ...current.transferState, ...incoming.transferState };
-    merged.transferState.records = mergeScopedRows(current.transferState?.records, incoming.transferState?.records,
-      row => isTransferRow(row, allowed), 'انتقال بین انبارها');
+    merged.transferState.records = mergeTransferRows(current.transferState?.records, incoming.transferState?.records, allowed);
   }
   // Storekeepers may update operational records only; global settings and other master data stay server-owned.
   merged.inventorySettings = clone(current.inventorySettings || {});
