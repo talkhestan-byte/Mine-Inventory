@@ -93,6 +93,7 @@ const policy = {
   storekeeper: Object.fromEntries(modules.filter(m => !['settings'].includes(m)).map(m => [m, ['read','create','update','delete','approve']]))
 };
 policy.accountant.users = ['read'];
+policy.storekeeper.users = ['read'];
 
 function sameJson(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 function validateAppStateWrite(req,res,next){
@@ -232,6 +233,7 @@ app.get('/api/data/:module', auth, (req, res, next) => {
 });
 app.post('/api/data/:module', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
+  if (req.params.module === 'app-state' && req.user.role !== 'manager') return res.status(403).json({ error: 'ایجاد مخزن اصلی اطلاعات فقط در اختیار مدیر معدن است.' });
   permit(req.params.module,'create')(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
@@ -261,6 +263,7 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
 });
 app.delete('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
+  if (req.params.module === 'app-state' && req.user.role !== 'manager') return res.status(403).json({ error: 'حذف مخزن اصلی اطلاعات فقط در اختیار مدیر معدن است.' });
   permit(req.params.module,'delete')(req,res,() => {
     const result = db.prepare('DELETE FROM records WHERE module=? AND id=?').run(req.params.module,req.params.id);
     if (!result.changes) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
