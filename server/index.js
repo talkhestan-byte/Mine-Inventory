@@ -68,6 +68,14 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+CREATE TABLE IF NOT EXISTS issued_document_numbers (
+  number TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  day TEXT NOT NULL,
+  sequence INTEGER NOT NULL,
+  issued_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS document_sequences (
   type TEXT NOT NULL,
   day TEXT NOT NULL,
@@ -134,6 +142,23 @@ function validateStockDocumentWrite(req,res,next){
   if(!incoming||typeof incoming!=='object')return res.status(400).json({error:'ساختار اطلاعات اصلی سامانه نامعتبر است.'});
   const currentRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
   const current=currentRow?JSON.parse(currentRow.data_json).snapshot||{}:{};
+  const groups=[
+    ['receipt','receipt',incoming?.inventoryDocState?.receipt,current?.inventoryDocState?.receipt],
+    ['issue','issue',incoming?.inventoryDocState?.issue,current?.inventoryDocState?.issue],
+    ['transfer','transfer',incoming?.transferState?.records,current?.transferState?.records],
+    ['request','requisition',incoming?.stockRequestState,current?.stockRequestState]
+  ];
+  for(const [type,kind,nextRows,oldRows] of groups){
+    const previous=new Map((Array.isArray(oldRows)?oldRows:[]).filter(x=>x?.id!=null).map(x=>[String(x.id),x]));
+    for(const doc of Array.isArray(nextRows)?nextRows:[]){
+      const old=previous.get(String(doc.id));
+      if(old&&String(old.no||'')!==String(doc.no||''))return res.status(409).json({error:'شماره سند پس از ثبت قابل تغییر نیست.'});
+      if(!old){
+        const issued=db.prepare('SELECT type FROM issued_document_numbers WHERE number=?').get(String(doc.no||''));
+        if(!issued||issued.type!==type)return res.status(409).json({error:'شماره سند باید از شماره‌گذار یکتای سرور دریافت شود.'});
+      }
+    }
+  }
   const hasTransaction=(sourceType,sourceId)=>Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType,String(sourceId)));
   try{validateStockDocumentTransitions(incoming,current,hasTransaction);}
   catch(error){return res.status(error.status||409).json({error:error.message});}
@@ -259,12 +284,13 @@ app.post('/api/numbering/:type', auth, (req,res) => {
   const day=new Date().toISOString().slice(0,10).replace(/-/g,'');
   const allocate=db.transaction(()=>{
     const current=db.prepare('SELECT last_number FROM document_sequences WHERE type=? AND day=?').get(type,day);
-    const next=(current?.last_number||0)+1;
-    db.prepare('INSERT INTO document_sequences(type,day,last_number) VALUES(?,?,?) ON CONFLICT(type,day) DO UPDATE SET last_number=excluded.last_number').run(type,day,next);
-    return next;
+    const sequence=(current?.last_number||0)+1;
+    db.prepare('INSERT INTO document_sequences(type,day,last_number) VALUES(?,?,?) ON CONFLICT(type,day) DO UPDATE SET last_number=excluded.last_number').run(type,day,sequence);
+    const number=prefixes[type]+'-'+day+'-'+String(sequence).padStart(6,'0');
+    db.prepare('INSERT INTO issued_document_numbers(number,type,day,sequence,issued_by) VALUES(?,?,?,?,?)').run(number,type,day,sequence,req.user.id);
+    return {number,sequence};
   });
-  const sequence=allocate();
-  const number=prefixes[type]+'-'+day+'-'+String(sequence).padStart(6,'0');
+  const {number,sequence}=allocate();
   audit(req.user,'allocate_document_number',type,number);
   res.status(201).json({number,sequence,day});
 });
