@@ -493,6 +493,34 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   if (!allowedSources.includes(req.body?.sourceType)) return res.status(400).json({error:'نوع گردش موجودی مجاز نیست.'});
   if (['opening_balance','reversal'].includes(req.body.sourceType) && req.user.role !== 'manager')
     return res.status(403).json({error:'ثبت مانده افتتاحیه یا سند اصلاحی فقط در اختیار مدیر معدن است.'});
+  if(['receipt','issue','transfer'].includes(req.body.sourceType)){
+    const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+    const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+    const type=req.body.sourceType;
+    const docs=type==='transfer'?(snapshot.transferState?.records||[]):(snapshot.inventoryDocState?.[type]||[]);
+    const doc=docs.find(item=>String(item.id)===String(req.body.sourceId));
+    if(!doc)return res.status(409).json({error:'سند مرجع برای ثبت گردش در سامانه پیدا نشد.'});
+    if(type!=='transfer'&&req.user.role!=='manager')return res.status(403).json({error:'ثبت گردش رسید و حواله فقط پس از تأیید مدیر معدن مجاز است.'});
+    const expectedStatus=type==='transfer'?'dispatched':'در انتظار تأیید';
+    if(doc.status!==expectedStatus)return res.status(409).json({error:'وضعیت سند برای ثبت این گردش معتبر نیست.'});
+    if(String(doc.no||'')!==String(req.body.documentNo||'')||String(doc.date||'')!==String(req.body.date||''))return res.status(409).json({error:'شماره یا تاریخ تراکنش با سند مرجع مطابقت ندارد.'});
+    const expected=type==='transfer'?(doc.lines||[]).flatMap(line=>[
+      {itemCode:line.code,itemName:line.name,unit:line.unit,warehouse:doc.source,direction:'OUT',quantity:Number(line.qty)},
+      {itemCode:line.code,itemName:line.name,unit:line.unit,warehouse:doc.destination,direction:'IN',quantity:Number(line.qty)}
+    ]):(doc.lines||[]).map(line=>({itemCode:line.code,itemName:line.name,unit:line.unit,warehouse:doc.store,direction:type==='receipt'?'IN':'OUT',quantity:Number(line.qty)}));
+    const actual=Array.isArray(req.body.lines)?req.body.lines:[];
+    const matches=expected.length===actual.length&&expected.every((line,index)=>{
+      const candidate=actual[index]||{};
+      return String(candidate.itemCode)===String(line.itemCode)&&String(candidate.itemName)===String(line.itemName)&&
+        String(candidate.unit)===String(line.unit)&&String(candidate.warehouse)===String(line.warehouse)&&
+        String(candidate.direction).toUpperCase()===line.direction&&Math.abs(Number(candidate.quantity)-line.quantity)<1e-8;
+    });
+    if(!matches)return res.status(409).json({error:'اقلام و مقادیر گردش با سند مرجع مطابقت ندارند.'});
+    if(type==='transfer'){
+      const lastActor=(doc.history||[]).at(-1)?.user;
+      if(lastActor&&(lastActor===req.user.fullName||lastActor===req.user.username))return res.status(403).json({error:'تحویل‌گیرنده مقصد باید با تحویل‌دهنده مبدأ متفاوت باشد.'});
+    }
+  }
   try {
     const result = createStockTransaction(db, req.body, req.user.id);
     audit(req.user,'post_stock_transaction','stock-ledger',result.id, result.sourceType + ':' + result.sourceId);
