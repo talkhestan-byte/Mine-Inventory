@@ -31,7 +31,7 @@ test('legacy finalized documents pass unchanged but cannot be removed or have co
   next.inventoryDocState.receipt[0].lines[0].qty=3;
   assert.throws(()=>validateStockDocumentTransitions(next,old,()=>false),/قابل تغییر نیست/);
   next.inventoryDocState.receipt=[];
-  assert.throws(()=>validateStockDocumentTransitions(next,old,()=>false),/حذف سند نهایی/);
+  assert.throws(()=>validateStockDocumentTransitions(next,old,()=>false),/حذف سند قطعی/);
 });
 
 test('completed transfer requires ledger transaction and is immutable', () => {
@@ -75,8 +75,8 @@ test('documents with posted ledger transactions cannot be deleted even if status
   const old=base(), next=base();
   old.inventoryDocState.issue.push({id:'i1',no:'IS-1',status:'آماده تحویل',lines:[]});
   assert.throws(()=>validateStockDocumentTransitions(next,old,has),/حذف سند قطعی یا دارای گردش/);
-  old.transferState.records.push({id:'t1',no:'TR-1',status:'pending',lines:[]});
-  assert.throws(()=>validateStockDocumentTransitions(next,old,has),/حذف انتقال قطعی یا دارای گردش/);
+  const oldTransfer=base(); oldTransfer.transferState.records.push({id:'t1',no:'TR-1',status:'pending',lines:[]});
+  assert.throws(()=>validateStockDocumentTransitions(base(),oldTransfer,has),/حذف انتقال قطعی یا دارای گردش/);
 });
 
 test('machine, fuel and stocktake histories cannot be erased after posting', () => {
