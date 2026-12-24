@@ -56,7 +56,7 @@ test('stock returns create auditable IN/OUT ledger transactions', () => {
   const posted=postStockReturn(db,returned.id,2);
   assert.equal(posted.return.status,'posted');
   assert.equal(getStockBalances(db,{itemCode:'D1',warehouse:W})[0].balance,12);
-  const toSupplier=createStockReturn(db,{returnType:'to_supplier',warehouse:W,date:'1405/01/04',lines:[{itemCode:'D1',quantity:3}]},2,warehouses,items);
+  const toSupplier=createStockReturn(db,{returnType:'to_supplier',warehouse:W,date:'1405/01/04',referenceNo:'SUP-RETURN-1',lines:[{itemCode:'D1',quantity:3}]},2,warehouses,items);
   postStockReturn(db,toSupplier.id,2);
   assert.equal(getStockBalances(db,{itemCode:'D1',warehouse:W})[0].balance,9);
   db.close();
