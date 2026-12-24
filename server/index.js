@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements } from './stock-ledger.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
+import { validateStockDocumentTransitions } from './stock-document-guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -103,6 +104,17 @@ policy.accountant.users = ['read'];
 policy.storekeeper.users = ['read'];
 
 function sameJson(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+function validateStockDocumentWrite(req,res,next){
+  if(req.params.module!=='app-state')return next();
+  const incoming=req.body?.data?.snapshot;
+  if(!incoming||typeof incoming!=='object')return res.status(400).json({error:'ساختار اطلاعات اصلی سامانه نامعتبر است.'});
+  const currentRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const current=currentRow?JSON.parse(currentRow.data_json).snapshot||{}:{};
+  const hasTransaction=(sourceType,sourceId)=>Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType,String(sourceId)));
+  try{validateStockDocumentTransitions(incoming,current,hasTransaction);}
+  catch(error){return res.status(error.status||409).json({error:error.message});}
+  next();
+}
 function validateLedgerSnapshotWrite(req,res,next){
   if(req.params.module!=='app-state')return next();
   const snapshot=req.body?.data?.snapshot;
@@ -272,7 +284,7 @@ app.post('/api/data/:module', auth, (req, res, next) => {
 });
 app.put('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
-  permit(req.params.module,'update')(req,res,() => validateAppStateWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
+  permit(req.params.module,'update')(req,res,() => validateAppStateWrite(req,res,() => validateStockDocumentWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const current = db.prepare('SELECT version FROM records WHERE module=? AND id=?').get(req.params.module,req.params.id);
