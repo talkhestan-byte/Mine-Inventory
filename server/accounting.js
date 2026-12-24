@@ -55,7 +55,7 @@ export function initializeAccounting(db) {
     const tx=db.transaction(()=>rows.forEach(x=>insert.run(...x)));tx();
   }
 }
-export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
+export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,normalizeJalaliDate}){
   const managerOrAccountant=(req,res)=>{if(!['manager','accountant'].includes(req.user.role)){res.status(403).json({error:'دسترسی حسابداری فقط برای مدیر و حسابدار مجاز است.'});return false;}return true;};
   app.get('/api/accounting/bootstrap',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
@@ -68,7 +68,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
   });
   app.post('/api/accounting/periods',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
-    const {id,title,startDate,endDate}=req.body||{};
+    const {id,title}=req.body||{};const startDate=normalizeJalaliDate(req.body?.startDate),endDate=normalizeJalaliDate(req.body?.endDate);
     if(!id||!title||!isValidJalaliDate(startDate)||!isValidJalaliDate(endDate)||startDate>endDate)return res.status(400).json({error:'عنوان و بازه معتبر شمسی دوره مالی لازم است.'});
     try{db.prepare('INSERT INTO acc_fiscal_periods(id,title,start_date,end_date) VALUES(?,?,?,?)').run(String(id),String(title).trim(),startDate,endDate);audit(req.user,'create','accounting-periods',id,title);res.status(201).json({id,title,startDate,endDate,status:'open'});}catch(e){res.status(409).json({error:'دوره مالی تکراری یا نامعتبر است.'});}
   });
@@ -89,7 +89,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
   });
   app.get('/api/accounting/journals',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
-    const {from='',to='',status=''}=req.query;
+    const status=String(req.query.status||'');const from=req.query.from?normalizeJalaliDate(req.query.from):'',to=req.query.to?normalizeJalaliDate(req.query.to):'';
     if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'تاریخ‌ها باید شمسی و معتبر باشند.'});
     const journals=db.prepare(`SELECT j.*,u.full_name creator,
       (SELECT COALESCE(SUM(debit),0) FROM acc_journal_lines l WHERE l.journal_id=j.id) total_debit,
@@ -142,7 +142,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
   });
   app.get('/api/accounting/reports/trial-balance',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
-    const {from='',to=''}=req.query;if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
+    const from=req.query.from?normalizeJalaliDate(req.query.from):'',to=req.query.to?normalizeJalaliDate(req.query.to):'';if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
     const rows=db.prepare(`SELECT a.code,a.name,a.account_type,
       COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0) debit,COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0) credit
       FROM acc_accounts a LEFT JOIN acc_journal_lines l ON l.account_code=a.code
@@ -153,7 +153,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
 
   app.get('/api/accounting/reports/account-ledger',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
-    const {accountCode='',from='',to=''}=req.query;
+    const accountCode=String(req.query.accountCode||'');const from=req.query.from?normalizeJalaliDate(req.query.from):'',to=req.query.to?normalizeJalaliDate(req.query.to):'';
     if(!accountCode||!db.prepare('SELECT code FROM acc_accounts WHERE code=?').get(String(accountCode)))return res.status(400).json({error:'کد حساب معتبر انتخاب کنید.'});
     if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
     const rows=db.prepare(`SELECT j.number,j.entry_date,j.description journal_description,l.line_no,l.description line_description,
@@ -166,7 +166,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
   });
   app.get('/api/accounting/reports/party-ledger',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
-    const {partyId='',from='',to=''}=req.query;
+    const partyId=String(req.query.partyId||'');const from=req.query.from?normalizeJalaliDate(req.query.from):'',to=req.query.to?normalizeJalaliDate(req.query.to):'';
     if(!partyId||!db.prepare('SELECT id FROM acc_parties WHERE id=?').get(String(partyId)))return res.status(400).json({error:'طرف‌حساب معتبر انتخاب کنید.'});
     if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
     const rows=db.prepare(`SELECT j.number,j.entry_date,j.description,l.account_code,a.name account_name,l.description line_description,l.debit,l.credit
@@ -188,7 +188,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
   });
   app.get('/api/accounting/reports/balance-sheet',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
-    const {to=''}=req.query;if(to&&!isValidJalaliDate(to))return res.status(400).json({error:'تاریخ شمسی نامعتبر است.'});
+    const to=req.query.to?normalizeJalaliDate(req.query.to):'';if(to&&!isValidJalaliDate(to))return res.status(400).json({error:'تاریخ شمسی نامعتبر است.'});
     const rows=db.prepare(`SELECT a.code,a.name,a.account_type,COALESCE(SUM(l.debit),0) debit,COALESCE(SUM(l.credit),0) credit
       FROM acc_accounts a LEFT JOIN acc_journal_lines l ON l.account_code=a.code LEFT JOIN acc_journals j ON j.id=l.journal_id AND j.status='posted' AND (?='' OR j.entry_date<=?)
       WHERE a.account_type IN ('asset','liability','equity') AND a.active=1 GROUP BY a.code,a.name,a.account_type ORDER BY a.code`).all(to,to);
