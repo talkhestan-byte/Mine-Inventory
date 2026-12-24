@@ -28,10 +28,10 @@ test('transfer is completed with receiver metadata in one command', () => {
 
 test('machine and fuel usage records are persisted into the snapshot by the command', () => {
   const snapshot = { machineState: { machines: [], usage: [] }, fuelOilState: { records: [] } };
-  const machineRecord = { id: 'u1', store: 'انبار سوخت', itemCode: 'P1', qty: 2 };
+  const machineRecord = { id: 'u1', store: 'انبار سوخت', itemCode: 'P1', itemName: 'بلبرینگ', unit: 'عدد', qty: 2 };
   assert.equal(applyStockCommandToSnapshot(snapshot, { sourceType: 'machine_usage', sourceId: 'u1', record: machineRecord, lines: [{ itemCode: 'P1', itemName: 'بلبرینگ', unit: 'عدد', warehouse: 'انبار سوخت', direction: 'OUT', quantity: 2 }] }, actor), true);
   assert.equal(snapshot.machineState.usage.length, 1);
-  const fuelRecord = { id: 'f1', store: 'انبار سوخت', itemCode: 'D1', qty: 20 };
+  const fuelRecord = { id: 'f1', store: 'انبار سوخت', itemCode: 'D1', itemName: 'گازوئیل', unit: 'لیتر', qty: 20 };
   const usageRecord = { id: 'f1', store: 'انبار سوخت', itemCode: 'D1', qty: 20 };
   assert.equal(applyStockCommandToSnapshot(snapshot, { sourceType: 'fuel_usage', sourceId: 'f1', record: fuelRecord, usageRecord, lines: [{ itemCode: 'D1', itemName: 'گازوئیل', unit: 'لیتر', warehouse: 'انبار سوخت', direction: 'OUT', quantity: 20 }] }, actor), true);
   assert.equal(snapshot.fuelOilState.records.length, 1);
