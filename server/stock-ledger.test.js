@@ -140,3 +140,18 @@ test('accepts same-day postings and canonicalizes single-digit Jalali dates', ()
   assert.equal(getStockValuation(db)[0].averageUnitCost,150);
   db.close();
 });
+
+test('opening balance can only initialize an empty ledger once', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'opening_balance',sourceId:'opening-first',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:5}
+  ]},1);
+  assert.throws(()=>createStockTransaction(db,{sourceType:'opening_balance',sourceId:'opening-second',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:3}
+  ]},1),{status:409});
+  assert.equal(getStockBalances(db)[0].balance,5);
+  assert.throws(()=>createStockTransaction(db,{sourceType:'reversal',sourceId:'manual-reversal',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:3}
+  ]},1),{status:400});
+  db.close();
+});
