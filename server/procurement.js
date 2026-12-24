@@ -154,7 +154,7 @@ export function receivePurchaseOrder(db, id, input, actorId) {
   const date = clean(input?.date), invoiceNo=clean(input?.invoiceNo), invoiceDate=clean(input?.invoiceDate), invoiceAmount=Number(input?.invoiceAmount||0);
   const received = input?.lines;
   if (!isValidJalaliDate(date) || !Array.isArray(received) || !received.length) fail('تاریخ و اقلام رسید خرید معتبر نیستند.');
-  if((invoiceNo||invoiceDate)&&(!invoiceNo||!isValidJalaliDate(invoiceDate)))fail('برای ثبت فاکتور خرید، شماره فاکتور و تاریخ شمسی معتبر را با هم وارد کنید.');
+  if((invoiceNo||invoiceDate||invoiceAmount>0)&&(!invoiceNo||!isValidJalaliDate(invoiceDate)))fail('برای ثبت فاکتور خرید، شماره فاکتور و تاریخ شمسی معتبر را با هم وارد کنید.');
   if(!Number.isSafeInteger(invoiceAmount)||invoiceAmount<0)fail('مبلغ فاکتور باید عدد صحیح ریال و نامنفی باشد.');
   const result = db.transaction(() => {
     const order = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(id);
