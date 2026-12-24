@@ -15,6 +15,7 @@ import { migrateLegacyStockDocuments } from './document-store.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 import { validateStockDocumentTransitions } from './stock-document-guard.js';
 import { collectWorkflowTransitions } from './workflow-audit.js';
+import { listWorkflowEvents } from './workflow-access.js';
 import { defaultRolePermissions, normalizeRolePermissions } from './role-policy.js';
 import { isValidJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
@@ -907,10 +908,15 @@ app.get('/api/backups/:filename', auth, async (req,res) => {
 
 app.get('/api/workflow/inbox', auth, permit('app-state','read'), (req,res) => {
   const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
-  const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+  let snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+  const role=req.user.role;
+  if(role==='storekeeper'){
+    const warehouses=assignedWarehouses(req.user.id);
+    if(!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
+    snapshot=projectSnapshotForUser(loadWarehouseStore(db,snapshot,warehouses),req.user,warehouses);
+  }
   const items=[];
   const add=(kind,rows,predicate,action)=>{for(const doc of Array.isArray(rows)?rows:[])if(predicate(doc))items.push({kind,id:String(doc.id||''),number:String(doc.no||doc.number||doc.id||''),date:String(doc.date||''),status:String(doc.status||''),title:String(doc.title||doc.party||doc.requester||''),action});};
-  const role=req.user.role;
   if(role==='manager'||role==='accountant'){
     add('receipt',snapshot.inventoryDocState?.receipt,d=>d.status==='در انتظار تأیید','تأیید رسید');
     add('issue',snapshot.inventoryDocState?.issue,d=>d.status==='در انتظار تأیید','تأیید حواله');
@@ -927,11 +933,13 @@ app.get('/api/workflow/inbox', auth, permit('app-state','read'), (req,res) => {
 
 app.get('/api/workflow/events', auth, permit('app-state','read'), (req,res) => {
   const limit=Math.max(1,Math.min(1000,Number(req.query.limit)||200));
-  const rows=db.prepare("SELECT username,action AS eventType,module AS documentType,record_id AS documentId,details,created_at AS createdAt FROM audit_logs WHERE action='workflow_transition' ORDER BY id DESC LIMIT ?").all(limit);
-  res.json(rows);
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):[];
+  if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
+  res.json(listWorkflowEvents(db,req.user,warehouses,limit));
 });
 
-app.get('/api/audit', auth, permit('settings','read'), (req,res) => {
+app.get('/api/audit', auth, (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'گزارش رویدادهای امنیتی فقط در اختیار مدیر معدن است.'});
   const rows = db.prepare('SELECT username,action,module,record_id,details,created_at FROM audit_logs ORDER BY id DESC LIMIT 500').all();
   res.json(rows);
 });
