@@ -177,7 +177,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
   });
   app.get('/api/accounting/reports/income-statement',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
-    const {from='',to=''}=req.query;if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
+    const from=req.query.from?normalizeJalaliDate(req.query.from):'',to=req.query.to?normalizeJalaliDate(req.query.to):'';if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
     const rows=db.prepare(`SELECT a.code,a.name,a.account_type,COALESCE(SUM(l.debit),0) debit,COALESCE(SUM(l.credit),0) credit
       FROM acc_accounts a JOIN acc_journal_lines l ON l.account_code=a.code JOIN acc_journals j ON j.id=l.journal_id
       WHERE a.account_type IN ('income','expense') AND j.status='posted' AND (?='' OR j.entry_date>=?) AND (?='' OR j.entry_date<=?)
