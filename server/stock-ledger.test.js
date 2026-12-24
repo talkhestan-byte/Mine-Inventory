@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
+import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances } from './stock-ledger.js';
+
+function setup() {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT,role TEXT,active INTEGER);
+    CREATE TABLE records(id TEXT PRIMARY KEY,module TEXT,data_json TEXT);
+    INSERT INTO users(id,username,role,active) VALUES(1,'manager','manager',1);
+  `);
+  initializeStockLedger(db);
+  return db;
+}
+
+test('migrates existing snapshot balances once without changing source records', () => {
+  const db = setup();
+  const snapshot = { snapshot: { masterState: { items: [
+    { code:'A-1', name:'فیلتر', unit:'عدد', stockByStore:{ 'انبار مرکزی':12, 'انبار ابزار':3 } },
+    { code:'B-2', name:'روغن', unit:'لیتر', stockByStore:{ 'انبار سوخت':0 } }
+  ] } } };
+  db.prepare('INSERT INTO records(id,module,data_json) VALUES(?,?,?)').run('singleton','app-state',JSON.stringify(snapshot));
+  const before = db.prepare('SELECT data_json FROM records WHERE id=?').get('singleton').data_json;
+  const first = migrateSnapshotOpeningBalances(db);
+  const second = migrateSnapshotOpeningBalances(db);
+  assert.equal(first.migrated,true);
+  assert.equal(first.lines,2);
+  assert.equal(second.alreadyMigrated,true);
+  assert.equal(db.prepare('SELECT data_json FROM records WHERE id=?').get('singleton').data_json,before);
+  assert.equal(getStockBalances(db).reduce((sum,row)=>sum+row.balance,0),15);
+  db.close();
+});
+
+test('records an atomic receipt and blocks an issue beyond available stock', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'opening_balance',sourceId:'initial',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:10}
+  ]},1);
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'RC-1',documentNo:'RC-1',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:5}
+  ]},1);
+  assert.throws(()=>createStockTransaction(db,{sourceType:'issue',sourceId:'IS-1',date:'1405/01/03',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'OUT',quantity:16}
+  ]},1),{status:409});
+  assert.equal(getStockBalances(db)[0].balance,15);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM stock_transactions').get().n,2);
+  db.close();
+});
+
+test('prevents duplicate document posting', () => {
+  const db = setup();
+  const input={sourceType:'receipt',sourceId:'RC-unique',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:2}
+  ]};
+  createStockTransaction(db,input,1);
+  assert.throws(()=>createStockTransaction(db,input,1),{status:409});
+  assert.equal(getStockBalances(db)[0].balance,2);
+  db.close();
+});
