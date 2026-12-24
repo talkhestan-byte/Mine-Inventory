@@ -129,6 +129,13 @@ const HOST = process.env.HOST || '0.0.0.0';
 const COOKIE = 'mine_inventory_session';
 const tokenOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' };
 const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings','app-state'];
+const warehouseNames = [
+  'انبار روغن و گریس و فیلتر',
+  'انبار سوخت',
+  'انبار ابزارآلات و برق و تأسیسات',
+  'انبار قطعات سنگ‌شکن',
+  'انبار قطعات مستعمل'
+];
 const allActions = ['read','create','update','delete','approve'];
 const policy = {
   manager: Object.fromEntries(modules.map(m => [m, allActions])),
@@ -554,6 +561,19 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   if (!allowedSources.includes(req.body?.sourceType)) return res.status(400).json({error:'نوع گردش موجودی مجاز نیست.'});
   if (['opening_balance','reversal','stocktake'].includes(req.body.sourceType) && req.user.role !== 'manager')
     return res.status(403).json({error:'ثبت مانده افتتاحیه، سند اصلاحی و اعمال انبارگردانی فقط در اختیار مدیر معدن است.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const masterSnapshot=masterRow?JSON.parse(masterRow.data_json).snapshot||{}:{};
+  const masterItems=Array.isArray(masterSnapshot.masterState?.items)?masterSnapshot.masterState.items:[];
+  const submittedLines=Array.isArray(req.body?.lines)?req.body.lines:[];
+  if(!masterRow||!submittedLines.length)return res.status(409).json({error:'فهرست پایه کالاها و انبارها در سرور آماده نیست.'});
+  for(const line of submittedLines){
+    const item=masterItems.find(row=>String(row?.code||'')===String(line?.itemCode||''));
+    if(!item)return res.status(409).json({error:'کالای ثبت‌شده در دفتر گردش در فهرست رسمی کالاهای معدن وجود ندارد.'});
+    if(String(item.name||'').trim()!==String(line.itemName||'').trim()||String(item.unit||'').trim()!==String(line.unit||'').trim())
+      return res.status(409).json({error:'نام یا واحد کالا با شناسنامه رسمی کالا مطابقت ندارد.'});
+    if(!warehouseNames.includes(String(line.warehouse||'')))
+      return res.status(400).json({error:'انبار انتخاب‌شده در ساختار رسمی پنج‌گانه انبار معدن تعریف نشده است.'});
+  }
   if(req.user.role==='storekeeper'){
     const allowed=assignedWarehouses(req.user.id);
     if(!allowed.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
