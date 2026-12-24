@@ -298,6 +298,10 @@ app.get('/api/stock-ledger/movements', auth, (req,res) => {
 });
 app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   if (!['manager','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'ثبت گردش موجودی فقط در اختیار مدیر معدن و انباردار است.'});
+  const allowedSources = ['receipt','issue','transfer','stocktake','machine_usage','fuel_usage','opening_balance','reversal'];
+  if (!allowedSources.includes(req.body?.sourceType)) return res.status(400).json({error:'نوع گردش موجودی مجاز نیست.'});
+  if (['opening_balance','reversal'].includes(req.body.sourceType) && req.user.role !== 'manager')
+    return res.status(403).json({error:'ثبت مانده افتتاحیه یا سند اصلاحی فقط در اختیار مدیر معدن است.'});
   try {
     const result = createStockTransaction(db, req.body, req.user.id);
     audit(req.user,'post_stock_transaction','stock-ledger',result.id, result.sourceType + ':' + result.sourceId);
