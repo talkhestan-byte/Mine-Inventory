@@ -489,7 +489,8 @@ function applyCentralSnapshot(snapshot){
  if(Array.isArray(snapshot.stockRequestState))stockRequestState.splice(0,stockRequestState.length,...snapshot.stockRequestState);
  if(snapshot.machineState){machineState.machines=Array.isArray(snapshot.machineState.machines)?snapshot.machineState.machines:[];machineState.usage=Array.isArray(snapshot.machineState.usage)?snapshot.machineState.usage:[];}
  if(snapshot.fuelOilState)fuelOilState.records=Array.isArray(snapshot.fuelOilState.records)?snapshot.fuelOilState.records:[];
- if(snapshot.stocktakeState){stocktakeState.sessions=Array.isArray(snapshot.stocktakeState.sessions)?snapshot.stocktakeState.sessions:[];stocktakeState.activeId=snapshot.stocktakeState.activeId||null;}\n if(snapshot.transferState&&Array.isArray(snapshot.transferState.records))transferState.records=snapshot.transferState.records;
+ if(snapshot.stocktakeState){stocktakeState.sessions=Array.isArray(snapshot.stocktakeState.sessions)?snapshot.stocktakeState.sessions:[];stocktakeState.activeId=snapshot.stocktakeState.activeId||null;}
+ if(snapshot.transferState&&Array.isArray(snapshot.transferState.records))transferState.records=snapshot.transferState.records;
 }
 function currentCentralSnapshot(){
  return {schemaVersion:1,savedAt:new Date().toISOString(),masterState,inventorySettings,inventoryDocState,stockRequestState,machineState,fuelOilState,stocktakeState,transferState:{records:transferState.records}};
