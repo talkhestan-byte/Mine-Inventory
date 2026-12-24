@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
+    "build": "node --check server/index.js && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "cap:sync": "npm run build && cap sync",
     "android": "cap open android",
