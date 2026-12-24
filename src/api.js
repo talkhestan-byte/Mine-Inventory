@@ -22,6 +22,7 @@ export const api = {
   me: () => request('/auth/me'),
   changePassword: (currentPassword, newPassword) => request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
   users: () => request('/users'),
+  nextDocumentNumber: type => request('/numbering/' + encodeURIComponent(type), {method:'POST',body:'{}'}),
   permissions: () => request('/permissions'),
   savePermissions: roles => request('/permissions', { method:'PUT', body:JSON.stringify({roles}) }),
   createUser: data => request('/users', { method: 'POST', body: JSON.stringify(data) }),
