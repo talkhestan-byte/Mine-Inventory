@@ -66,6 +66,7 @@ test('paid repair invoice creates one balanced expense voucher atomically',()=>{
  assert.equal(voucher.lines.reduce((n,x)=>n+x.credit,0),250000);
  assert.equal(voucher.lines[0].account_title,'هزینه تعمیر و نگهداری ماشین‌آلات');
  assert.equal(voucher.lines[1].account_title,'بانک - بانک ملت - حساب جاری');
+ assert.throws(()=>receiveRepairOrder(db,order.id,{receiptNo:'RR-PAID-DUP',date:'1405/01/06',repairCost:250000,invoiceNo:'INV-77',invoiceDate:'1405/01/04',paymentMethod:'bank',paymentAccount:'بانک ملت - حساب جاری',lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1),{status:409});
  db.close();
 });
 
