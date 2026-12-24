@@ -316,7 +316,7 @@ document.addEventListener('click',event=>{
      }
      if(lines.length)await api.postStockTransaction({sourceType:'stocktake',sourceId:session.id,documentNo:session.no,date:session.date,note:'تأیید '+approver+'؛ علت: '+reason,lines});
      if(lines.length)await applyLedgerBalances(lines);
-     for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){line.book=Number(line.actual);line.applied=true;line.approvedBy=approver;line.approvalReason=reason;line.appliedAt=new Date().toISOString();}
+     for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){line.applied=true;line.approvedBy=approver;line.approvalReason=reason;line.appliedAt=new Date().toISOString();}
      session.approver=approver;session.approvalReason=reason;session.status='اصلاح‌شده';
     }
     await persistCentralSnapshot();
