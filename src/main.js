@@ -351,7 +351,7 @@ document.addEventListener('click',event=>{
       const delta=Number(line.actual)-current;
       if(Math.abs(delta)>0.0000001)lines.push({itemCode:line.itemCode,itemName:line.name,unit:line.unit,warehouse:session.store,direction:delta>0?'IN':'OUT',quantity:Math.abs(delta),note:'انبارگردانی '+session.no});
      }
-     if(lines.length)const commandResult=await api.postStockTransaction({sourceType:'stocktake',sourceId:session.id,documentNo:session.no,date:session.date,note:'تأیید '+approver+'؛ علت: '+reason,lines,completion:{approver,reason}});acceptStockCommandResult(commandResult);
+     if(lines.length){const commandResult=await api.postStockTransaction({sourceType:'stocktake',sourceId:session.id,documentNo:session.no,date:session.date,note:'تأیید '+approver+'؛ علت: '+reason,lines,completion:{approver,reason}});acceptStockCommandResult(commandResult);}
      if(lines.length)await applyLedgerBalances(lines);
      for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){line.applied=true;line.approvedBy=approver;line.approvalReason=reason;line.appliedAt=new Date().toISOString();}
      session.approver=approver;session.approvalReason=reason;session.status='اصلاح‌شده';
