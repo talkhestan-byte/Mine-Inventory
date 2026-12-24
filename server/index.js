@@ -18,7 +18,7 @@ import { validateStockDocumentTransitions } from './stock-document-guard.js';
 import { collectWorkflowTransitions } from './workflow-audit.js';
 import { listWorkflowEvents } from './workflow-access.js';
 import { defaultRolePermissions, normalizeRolePermissions } from './role-policy.js';
-import { isValidJalaliDate } from './date-validation.js';
+import { isValidJalaliDate, normalizeJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 import { applyStockCommandToSnapshot } from './stock-command.js';
@@ -322,7 +322,7 @@ function audit(user, action, module, recordId = null, details = '') {
   db.prepare('INSERT INTO audit_logs(user_id,username,action,module,record_id,details) VALUES(?,?,?,?,?,?)')
     .run(user?.id ?? null, user?.username ?? 'system', action, module, recordId, String(details).slice(0, 1000));
 }
-registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate});
+registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,normalizeJalaliDate});
 function safeUser(row) {
   return { id: row.id, username: row.username, fullName: row.full_name, phone: row.phone, role: row.role,
     active: Boolean(row.active), mustChangePassword: Boolean(row.must_change_password) };
