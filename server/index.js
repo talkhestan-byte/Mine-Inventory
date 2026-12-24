@@ -74,14 +74,14 @@ if (userCount === 0) {
 const app = express();
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '20mb' }));
 app.use(cookieParser());
 
 const PORT = Number(process.env.PORT || 8091);
 const HOST = process.env.HOST || '0.0.0.0';
 const COOKIE = 'mine_inventory_session';
 const tokenOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' };
-const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings'];
+const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings','app-state'];
 const allActions = ['read','create','update','delete','approve'];
 const policy = {
   manager: Object.fromEntries(modules.map(m => [m, allActions])),
