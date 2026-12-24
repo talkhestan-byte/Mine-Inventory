@@ -1,3 +1,4 @@
+import { normalizeJalaliDate, isValidJalaliDate } from './date-validation.js';
 import { randomUUID } from 'node:crypto';
 
 function normalizeQuantity(value) {
@@ -155,12 +156,12 @@ export function getStockValuation(db, filters = {}) {
 export function createStockTransaction(db, input, actorId) {
   const sourceType = String(input?.sourceType ?? '').trim();
   const sourceId = String(input?.sourceId ?? '').trim();
-  const movementDate = String(input?.date ?? '').trim();
+  const movementDate = normalizeJalaliDate(input?.date);
   const documentNo = String(input?.documentNo ?? '').trim().slice(0,100);
   const note = String(input?.note ?? '').trim().slice(0,1000);
   const lines = input?.lines;
   if (!/^[a-z_]{2,40}$/.test(sourceType) || !sourceId || sourceId.length > 120 ||
-      !movementDate || movementDate.length > 20 || !Array.isArray(lines) || lines.length < 1 || lines.length > 500) {
+      !isValidJalaliDate(movementDate) || !Array.isArray(lines) || lines.length < 1 || lines.length > 500) {
     const error = new Error('اطلاعات تراکنش انبار معتبر نیست.'); error.status = 400; throw error;
   }
   const normalized = lines.map((line, index) => {
