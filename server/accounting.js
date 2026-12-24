@@ -293,6 +293,42 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
     res.status(201).json({id,number,status:'draft',sourceModule:'purchase-invoice',sourceId:receipt.id,amount:Number(receipt.invoice_amount)});
   });
 
+  // Repair invoices are imported as drafts only; payment account must match a configured cash/bank ledger.
+  app.post('/api/accounting/source-documents/repair-receipts/:id/draft',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const receipt=db.prepare(`SELECT r.*,o.number repair_number,o.workshop_name
+      FROM repair_receipts r JOIN repair_orders o ON o.id=r.repair_id WHERE r.id=?`).get(req.params.id);
+    if(!receipt)return res.status(404).json({error:'رسید تعمیرات پیدا نشد.'});
+    if(!Number.isSafeInteger(Number(receipt.repair_cost))||Number(receipt.repair_cost)<=0||!receipt.invoice_no||!receipt.invoice_date)
+      return res.status(409).json({error:'این رسید هزینه فاکتورشده معتبر برای ثبت مالی ندارد.'});
+    const existing=db.prepare("SELECT id,number,status FROM acc_journals WHERE source_module='repair-invoice' AND source_id=?").get(receipt.id);
+    if(existing)return res.status(200).json({...existing,duplicate:true});
+    const entryDate=normalizeJalaliDate(receipt.invoice_date);
+    if(!isValidJalaliDate(entryDate))return res.status(409).json({error:'تاریخ فاکتور تعمیرات معتبر نیست.'});
+    const period=db.prepare("SELECT * FROM acc_fiscal_periods WHERE status='open' AND start_date<=? AND end_date>=?").get(entryDate,entryDate);
+    if(!period)return res.status(409).json({error:'برای تاریخ فاکتور تعمیرات، دوره مالی باز وجود ندارد.'});
+    const expense=db.prepare("SELECT code FROM acc_accounts WHERE code='53' AND account_type='expense' AND active=1").get();
+    const cashCode=receipt.payment_method==='cash'?'111':receipt.payment_method==='bank'?'112':'';
+    const cash=db.prepare("SELECT code FROM acc_accounts WHERE code=? AND account_type='asset' AND active=1").get(cashCode);
+    const cashAccount=db.prepare("SELECT id FROM acc_cash_accounts WHERE active=1 AND (title=? OR account_number=?)").get(receipt.payment_account,receipt.payment_account);
+    if(!expense||!cash||!cashAccount)return res.status(409).json({error:'حساب هزینه تعمیرات یا صندوق/بانک متناظر با حساب پرداخت در کدینگ تعریف نشده است؛ ابتدا اطلاعات صندوق/بانک را دقیقاً تطبیق دهید.'});
+    const partyId='repair-workshop:'+receipt.repair_id;
+    if(receipt.workshop_name)db.prepare("INSERT OR IGNORE INTO acc_parties(id,kind,name) VALUES(?,'other',?)").run(partyId,receipt.workshop_name);
+    const id=randomUUID(),number='REX-'+String(receipt.receipt_no).replace(/[^A-Za-z0-9_-]/g,'').slice(0,30);
+    try{
+      db.transaction(()=>{
+        db.prepare("INSERT INTO acc_journals(id,number,fiscal_period_id,entry_date,description,source_module,source_id,created_by) VALUES(?,?,?,?,?,'repair-invoice',?,?)")
+          .run(id,number,period.id,entryDate,'فاکتور تعمیرات '+receipt.invoice_no+' - پرونده '+receipt.repair_number,receipt.id,req.user.id);
+        const amount=Number(receipt.repair_cost);
+        const line=db.prepare('INSERT INTO acc_journal_lines(journal_id,line_no,account_code,party_id,cash_account_id,description,debit,credit) VALUES(?,?,?,?,?,?,?,?)');
+        line.run(id,1,'53',receipt.workshop_name?partyId:null,null,'هزینه تعمیر و نگهداری',amount,0);
+        line.run(id,2,cashCode,null,cashAccount.id,'پرداخت هزینه تعمیرات از '+receipt.payment_account,0,amount);
+      })();
+    }catch(error){return res.status(409).json({error:'پیش‌نویس هزینه تعمیرات ایجاد نشد؛ شماره سند احتمالاً تکراری است.'});}
+    audit(req.user,'create','accounting-journals',id,'repair-receipt='+receipt.id+'; invoice='+receipt.invoice_no);
+    res.status(201).json({id,number,status:'draft',sourceModule:'repair-invoice',sourceId:receipt.id,amount:Number(receipt.repair_cost)});
+  });
+
   app.post('/api/accounting/periods/:id/close',auth,(req,res)=>{
     if(req.user.role!=='manager')return res.status(403).json({error:'بستن دوره مالی فقط با تأیید مدیر معدن مجاز است.'});
     const period=db.prepare('SELECT * FROM acc_fiscal_periods WHERE id=?').get(req.params.id);if(!period)return res.status(404).json({error:'دوره مالی پیدا نشد.'});
