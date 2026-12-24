@@ -33,5 +33,8 @@ export const api = {
   stockBalances: filters => request('/stock-ledger/balances' + (filters ? '?' + new URLSearchParams(filters) : '')),
   stockMovements: filters => request('/stock-ledger/movements' + (filters ? '?' + new URLSearchParams(filters) : '')),
   postStockTransaction: data => request('/stock-ledger/transactions', { method:'POST', body:JSON.stringify(data) }),
+  backups: () => request('/backups'),
+  createBackup: () => request('/backups', {method:'POST',body:'{}'}),
+  downloadBackup: filename => { window.location.href = API_BASE + '/backups/' + encodeURIComponent(filename); },
   audit: () => request('/audit')
 };
