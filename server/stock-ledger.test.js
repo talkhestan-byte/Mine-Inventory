@@ -155,3 +155,16 @@ test('opening balance can only initialize an empty ledger once', () => {
   ]},1),{status:400});
   db.close();
 });
+
+test('chronological checks normalize legacy Persian-digit ledger dates', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'opening_balance',sourceId:'legacy-digit-opening',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:5}
+  ]},1);
+  db.prepare("UPDATE stock_transactions SET movement_date='۱۴۰۵/۰۱/۰۱' WHERE source_id='legacy-digit-opening'").run();
+  assert.doesNotThrow(()=>createStockTransaction(db,{sourceType:'receipt',sourceId:'after-legacy-date',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:2}
+  ]},1));
+  assert.equal(getStockBalances(db)[0].balance,7);
+  db.close();
+});
