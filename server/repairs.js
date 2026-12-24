@@ -148,6 +148,7 @@ export function receiveRepairOrder(db,id,input,actorId) {
       fail('برای هزینه تعمیر، شماره و تاریخ فاکتور، روش پرداخت و حساب پرداخت‌کننده الزامی است.');
     if(repairCost>0&&!Number.isSafeInteger(repairCost))fail('مبلغ فاکتور باید عدد صحیح ریال باشد.');
     if(db.prepare('SELECT 1 FROM repair_receipts WHERE receipt_no=?').get(receiptNo))fail('شماره رسید تعمیرات تکراری است.',409);
+    if(repairCost>0&&db.prepare('SELECT 1 FROM repair_receipts WHERE repair_id=? AND invoice_no=?').get(row.id,invoiceNo))fail('این شماره فاکتور قبلاً در همین پرونده ثبت شده است.',409);
     const seen=new Set(), normalized=[];
     for(const raw of lines){
       const line=row.lines.find(x=>x.id===String(raw?.lineId||'')), quantity=positive(raw?.quantity), condition=clean(raw?.condition,30);
