@@ -298,15 +298,34 @@ document.addEventListener('click',event=>{
  }
  const open=event.target.closest('[data-count-open]');if(open){stocktakeState.activeId=open.dataset.countOpen;renderStocktake('entry');}
  const save=event.target.closest('[data-count-save-lines]');if(save&&activeStocktake()){const x=activeStocktake();document.querySelectorAll('[data-count-actual]').forEach(input=>{const i=Number(input.dataset.countActual),v=input.value.trim();if(v!==''&&Number.isFinite(Number(v))&&Number(v)>=0)x.lines[i].actual=Number(v);});x.status='شمارش ثبت شده';renderStocktake('review');}
- const approve=event.target.closest('[data-count-approve]');if(approve){
+ const approve=event.target.closest('[data-count-approve]');if(approve){(async()=>{
   const approver=document.querySelector('#count-approver')?.value.trim(),reason=document.querySelector('#count-approval-reason')?.value.trim();
   if(!approver||!reason){alert('نام تأییدکننده و علت اصلاح الزامی است.');return;}
-  const changes=stocktakeState.sessions.flatMap(x=>x.lines.filter(l=>!l.applied&&l.actual!==null&&l.actual!==l.book).map(l=>({session:x,line:l})));
-  if(!changes.length){alert('مغایرت تأییدنشده‌ای برای اعمال وجود ندارد.');return;}
-  for(const {session,line} of changes){const item=masterState.items.find(i=>i.code===line.itemCode);if(!item){alert('یکی از کالاها دیگر در فهرست موجود نیست؛ اصلاح متوقف شد.');return;}}
-  for(const {session,line} of changes){const item=masterState.items.find(i=>i.code===line.itemCode);item.stockByStore=item.stockByStore||{};item.stockByStore[session.store]=line.actual;line.applied=true;line.approvedBy=approver;line.approvalReason=reason;line.appliedAt=new Date().toISOString();session.approver=approver;session.approvalReason=reason;session.status='اصلاح‌شده';}
+  const sessions=stocktakeState.sessions.filter(x=>x.lines.some(l=>!l.applied&&l.actual!==null));
+  if(!sessions.length){alert('مغایرت تأییدنشده‌ای برای اعمال وجود ندارد.');return;}
+  for(const session of sessions){for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){if(!masterState.items.some(i=>i.code===line.itemCode)){alert('یکی از کالاها دیگر در فهرست موجود نیست؛ اصلاح متوقف شد.');return;}}}
+  if(centralServerMode){
+   try{
+    const balances=await api.stockBalances();
+    for(const session of sessions){
+     const lines=[];
+     for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){
+      const current=Number(balances.find(b=>b.itemCode===line.itemCode&&b.warehouse===session.store)?.balance||0);
+      const delta=Number(line.actual)-current;
+      if(Math.abs(delta)>0.0000001)lines.push({itemCode:line.itemCode,itemName:line.name,unit:line.unit,warehouse:session.store,direction:delta>0?'IN':'OUT',quantity:Math.abs(delta),note:'انبارگردانی '+session.no});
+     }
+     if(lines.length)await api.postStockTransaction({sourceType:'stocktake',sourceId:session.id,documentNo:session.no,date:session.date,note:'تأیید '+approver+'؛ علت: '+reason,lines});
+     if(lines.length)await applyLedgerBalances(lines);
+     for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){line.book=Number(line.actual);line.applied=true;line.approvedBy=approver;line.approvalReason=reason;line.appliedAt=new Date().toISOString();}
+     session.approver=approver;session.approvalReason=reason;session.status='اصلاح‌شده';
+    }
+    await persistCentralSnapshot();
+   }catch(error){alert('ثبت اصلاح انبارگردانی در دفتر گردش انجام نشد: '+error.message);return;}
+  }else{
+   for(const session of sessions)for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){const item=masterState.items.find(i=>i.code===line.itemCode);item.stockByStore=item.stockByStore||{};item.stockByStore[session.store]=line.actual;line.applied=true;line.approvedBy=approver;line.approvalReason=reason;line.appliedAt=new Date().toISOString();session.approver=approver;session.approvalReason=reason;session.status='اصلاح‌شده';}
+  }
   renderStocktake('history');
- }
+ })().catch(error=>alert('اعمال اصلاحات انبارگردانی انجام نشد: '+error.message));}
 });
 function activeStocktake(){return stocktakeState.sessions.find(x=>x.id===stocktakeState.activeId);}
 
