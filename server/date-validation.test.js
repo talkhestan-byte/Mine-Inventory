@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isValidJalaliDate, normalizeJalaliDate } from './date-validation.js';
+
+test('validates Jalali dates with Persian and Arabic numerals',()=>{
+  assert.equal(isValidJalaliDate('۱۴۰۵/۰۱/۳۱'),true);
+  assert.equal(isValidJalaliDate('١٤٠٥/١٠/٣٠'),true);
+  assert.equal(normalizeJalaliDate('۱۴۰۵-۰۲-۰۱'),'1405/02/01');
+  assert.equal(isValidJalaliDate('۱۴۰۵/۰۷/۳۱'),false);
+  assert.equal(isValidJalaliDate('۱۴۰۵/۱۳/۰۱'),false);
+  assert.equal(isValidJalaliDate('2026-12-24'),false);
+});
