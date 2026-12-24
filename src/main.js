@@ -411,8 +411,8 @@ function showCentralLogin(message='') {
     try {
       const result=await api.login(layer.querySelector('#central-username').value.trim(),layer.querySelector('#central-password').value);
       centralSession=result.user;centralPermissions=result.permissions||{};
-      layer.remove();await loadCentralUsers();await loadCentralSnapshot();
-      showCentralSession();
+      await loadCentralUsers();await loadCentralSnapshot();
+      layer.remove();showCentralSession();
       if(result.user.mustChangePassword) showPasswordChange(true);
     } catch(error) {
       layer.querySelector('.central-auth-error').textContent=error.message;
