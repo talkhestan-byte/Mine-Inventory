@@ -66,3 +66,9 @@ test('storekeeper cannot edit shared item master data or global settings', () =>
 test('storekeeper without assigned warehouses is denied instead of receiving an unfiltered snapshot', () => {
   assert.throws(() => projectSnapshotForUser(base, user, []), { status: 403 });
 });
+
+test('storekeeper cannot create a new transfer involving an unassigned warehouse', () => {
+  const view = projectSnapshotForUser(base, user, [A]);
+  view.transferState.records.push({ id: 't-new', source: A, destination: B });
+  assert.throws(() => mergeSnapshotForUser(base, view, user, [A]), { status: 403 });
+});
