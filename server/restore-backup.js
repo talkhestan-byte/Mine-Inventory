@@ -29,7 +29,7 @@ function verify(file) {
     if (result !== 'ok') throw new Error('SQLite integrity check failed: ' + result);
   } finally { check.close(); }
 }
-const attachmentsSource=source.replace(/\\.sqlite$/,'-attachments');
+const attachmentsSource=source.replace(/\.sqlite$/,'-attachments');
 if(!fs.existsSync(attachmentsSource)){console.error('Attachment backup is missing; refusing an incomplete restore.');process.exit(2);}
 verify(source);
 fs.mkdirSync(dataDir, { recursive: true });
