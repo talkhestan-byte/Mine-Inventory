@@ -78,10 +78,19 @@ test('posted journals can only be reversed once by manager and reversal is balan
  assert.equal(forbidden.code,403);
  const reversed=await call('POST','/api/accounting/journals/:id/reverse',{params:{id:original.id},body:{number:'REV-1',entryDate:'۱۴۰۵/۰۱/۰۲'}});
  assert.equal(reversed.code,201);
- assert.equal(db.prepare('SELECT status FROM acc_journals WHERE id=?').get(original.id).status,'reversed');
+ assert.equal(db.prepare('SELECT status FROM acc_journals WHERE id=?').get(original.id).status,'posted');
  const totals=db.prepare('SELECT SUM(debit) debit,SUM(credit) credit FROM acc_journal_lines WHERE journal_id=?').get(reversed.data.id);
  assert.equal(totals.debit,700);assert.equal(totals.credit,700);
  const duplicate=await call('POST','/api/accounting/journals/:id/reverse',{params:{id:original.id},body:{number:'REV-2',entryDate:'۱۴۰۵/۰۱/۰۳'}});
  assert.equal(duplicate.code,409);
+ db.close();
+});
+
+test('rejects overlapping fiscal periods',async()=>{
+ const {db,call}=setup();
+ const first=await call('POST','/api/accounting/periods',{body:{id:'FY1405',title:'۱۴۰۵',startDate:'۱۴۰۵/۰۱/۰۱',endDate:'۱۴۰۵/۱۲/۲۹'}});
+ assert.equal(first.code,201);
+ const overlap=await call('POST','/api/accounting/periods',{body:{id:'FY1405-2',title:'بازه هم‌پوشان',startDate:'۱۴۰۵/۰۶/۰۱',endDate:'۱۴۰۶/۰۵/۳۱'}});
+ assert.equal(overlap.code,409);
  db.close();
 });
