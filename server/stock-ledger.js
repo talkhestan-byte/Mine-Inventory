@@ -255,8 +255,8 @@ export function listStockMovements(db, filters = {}) {
   const clauses = [], params = [];
   if (filters.itemCode) { clauses.push('m.item_code=?'); params.push(String(filters.itemCode)); }
   if (filters.warehouse) { clauses.push('m.warehouse=?'); params.push(String(filters.warehouse)); }
-  if (filters.from) { clauses.push('t.movement_date>=?'); params.push(String(filters.from)); }
-  if (filters.to) { clauses.push('t.movement_date<=?'); params.push(String(filters.to)); }
+  if (filters.from) { clauses.push('t.movement_date>=?'); params.push(normalizeJalaliDate(filters.from)); }
+  if (filters.to) { clauses.push('t.movement_date<=?'); params.push(normalizeJalaliDate(filters.to)); }
   const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
   const limit = Math.max(1, Math.min(10000, Number(filters.limit) || 200));
   const offset = Math.max(0, Math.min(10000000, Number(filters.offset) || 0));
