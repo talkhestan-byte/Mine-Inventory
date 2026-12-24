@@ -13,7 +13,7 @@ function verifyDatabase(file) {
 export function restoreDatabaseBackup({ supplied, backupDir, dataDir, now = new Date() }) {
   const resolvedBackupDir = path.resolve(backupDir);
   const source = path.resolve(path.isAbsolute(supplied) ? supplied : path.join(resolvedBackupDir, supplied));
-  if (!source.startsWith(resolvedBackupDir + path.sep) || !/^mine-inventory-[0-9TZ-]+\\.sqlite$/.test(path.basename(source))) {
+  if (!source.startsWith(resolvedBackupDir + path.sep) || !/^mine-inventory-[0-9TZ-]+\.sqlite$/.test(path.basename(source))) {
     throw new Error('Backup file must be a valid file inside BACKUP_DIR.');
   }
   if (!fs.existsSync(source) || !fs.statSync(source).isFile()) throw new Error('Backup file not found: ' + source);
@@ -21,7 +21,7 @@ export function restoreDatabaseBackup({ supplied, backupDir, dataDir, now = new 
   const root = path.resolve(dataDir);
   const target = path.join(root, 'mine-inventory.sqlite');
   const attachmentsTarget = path.join(root, 'attachments');
-  const attachmentsSource = source.replace(/\\.sqlite$/, '-attachments');
+  const attachmentsSource = source.replace(/\.sqlite$/, '-attachments');
   if (!fs.existsSync(attachmentsSource) || !fs.statSync(attachmentsSource).isDirectory()) {
     throw new Error('Attachment backup is missing; refusing an incomplete restore.');
   }
