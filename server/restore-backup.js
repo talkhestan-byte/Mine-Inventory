@@ -13,7 +13,7 @@ if (!supplied) {
   process.exit(2);
 }
 const source = path.resolve(path.isAbsolute(supplied) ? supplied : path.join(backupDir, supplied));
-if (!source.startsWith(backupDir + path.sep) || !/^mine-inventory-[0-9T-]+\.sqlite$/.test(path.basename(source))) {
+if (!source.startsWith(backupDir + path.sep) || !/^mine-inventory-[0-9TZ-]+\.sqlite$/.test(path.basename(source))) {
   console.error('Backup file must be a valid file inside DATA_DIR/backups.');
   process.exit(2);
 }
