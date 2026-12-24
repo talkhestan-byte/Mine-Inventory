@@ -894,7 +894,6 @@ app.post('/api/stock-returns/:id/post',auth,permit('procurement','update'),(req,
 });
 
 const attachmentDir = path.join(dataDir,'attachments');
-const attachmentDir = attachmentDir;
 fs.mkdirSync(attachmentDir, { recursive: true });
 const attachmentTypes = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
 app.post('/api/attachments', auth, (req,res) => {
