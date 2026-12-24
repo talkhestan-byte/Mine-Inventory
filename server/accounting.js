@@ -84,7 +84,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
     if(!managerOrAccountant(req,res))return;
     const p=req.body||{};if(!p.title?.trim()||!['cash','bank'].includes(p.kind))return res.status(400).json({error:'نوع و عنوان صندوق/بانک الزامی است.'});
     const balance=0;
-    const id=String(p.id||crypto.randomUUID());db.prepare('INSERT INTO acc_cash_accounts(id,kind,title,bank_name,account_number,opening_balance) VALUES(?,?,?,?,?,?)').run(id,p.kind,p.title.trim(),String(p.bankName||''),String(p.accountNumber||''),balance);
+    const id=String(p.id||randomUUID());db.prepare('INSERT INTO acc_cash_accounts(id,kind,title,bank_name,account_number,opening_balance) VALUES(?,?,?,?,?,?)').run(id,p.kind,p.title.trim(),String(p.bankName||''),String(p.accountNumber||''),balance);
     audit(req.user,'create','accounting-cash-accounts',id,p.title);res.status(201).json({id,...p});
   });
   app.get('/api/accounting/journals',auth,(req,res)=>{
@@ -101,10 +101,10 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
   });
   app.post('/api/accounting/journals',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
-    const p=req.body||{},lines=Array.isArray(p.lines)?p.lines:[];
-    if(!p.number||!p.description?.trim()||!isValidJalaliDate(p.entryDate)||!p.fiscalPeriodId||lines.length<2)return res.status(400).json({error:'شماره، تاریخ، شرح، دوره مالی و حداقل دو ردیف سند الزامی است.'});
+    const p=req.body||{},lines=Array.isArray(p.lines)?p.lines:[];const entryDate=normalizeJalaliDate(p.entryDate);
+    if(!p.number||!p.description?.trim()||!isValidJalaliDate(entryDate)||!p.fiscalPeriodId||lines.length<2)return res.status(400).json({error:'شماره، تاریخ، شرح، دوره مالی و حداقل دو ردیف سند الزامی است.'});
     const period=db.prepare('SELECT * FROM acc_fiscal_periods WHERE id=? AND status=\'open\'').get(p.fiscalPeriodId);
-    if(!period||p.entryDate<period.start_date||p.entryDate>period.end_date)return res.status(400).json({error:'تاریخ سند خارج از دوره مالی باز انتخاب‌شده است.'});
+    if(!period||entryDate<period.start_date||entryDate>period.end_date)return res.status(400).json({error:'تاریخ سند خارج از دوره مالی باز انتخاب‌شده است.'});
     let debit=0,credit=0;
     for(const line of lines){
       const account=db.prepare('SELECT code FROM acc_accounts WHERE code=? AND active=1').get(String(line.accountCode||''));
@@ -115,10 +115,10 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
       debit+=d;credit+=c;
     }
     if(!Number.isSafeInteger(debit)||debit!==credit||debit===0)return res.status(400).json({error:'سند تراز نیست؛ جمع بدهکار و بستانکار باید برابر و غیرصفر باشد.'});
-    const id=String(p.id||crypto.randomUUID());
+    const id=String(p.id||randomUUID());
     try{
       const tx=db.transaction(()=>{
-        db.prepare('INSERT INTO acc_journals(id,number,fiscal_period_id,entry_date,description,source_module,source_id,created_by) VALUES(?,?,?,?,?,?,?,?)').run(id,String(p.number),p.fiscalPeriodId,p.entryDate,p.description.trim(),String(p.sourceModule||'manual'),String(p.sourceId||''),req.user.id);
+        db.prepare('INSERT INTO acc_journals(id,number,fiscal_period_id,entry_date,description,source_module,source_id,created_by) VALUES(?,?,?,?,?,?,?,?)').run(id,String(p.number),p.fiscalPeriodId,entryDate,p.description.trim(),String(p.sourceModule||'manual'),String(p.sourceId||''),req.user.id);
         const insert=db.prepare('INSERT INTO acc_journal_lines(journal_id,line_no,account_code,party_id,cash_account_id,description,debit,credit) VALUES(?,?,?,?,?,?,?,?)');
         lines.forEach((l,i)=>insert.run(id,i+1,String(l.accountCode),l.partyId||null,l.cashAccountId||null,String(l.description||''),Number(l.debit||0),Number(l.credit||0)));
       });tx();audit(req.user,'create','accounting-journals',id,p.number);res.status(201).json({id,number:p.number,status:'draft',totalDebit:debit,totalCredit:credit});
