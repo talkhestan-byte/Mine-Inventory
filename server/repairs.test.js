@@ -17,6 +17,14 @@ function setup(){
 }
 function request(db){return createRepairOrder(db,{warehouse:W,date:'1405/01/02',assetName:'سنگ‌شکن شماره ۱',faultDescription:'صدای غیرعادی و خرابی بلبرینگ',requesterName:'اپراتور شیفت',workshopName:'تعمیرگاه مرکزی',lines:[{itemCode:'BRG-1',quantity:2}]},1,warehouses,items);}
 
+test('repair case keeps a stable machine reference for its invoices and history',()=>{
+ const db=setup(),machine={id:'M-REPAIR-1',name:'سنگ‌شکن شماره ۱'};
+ const order=createRepairOrder(db,{warehouse:W,date:'1405/01/02',machineId:machine.id,faultDescription:'خرابی بلبرینگ',requesterName:'اپراتور',workshopName:'تعمیرگاه',lines:[{itemCode:'BRG-1',quantity:1}]},1,warehouses,items,[machine]);
+ assert.equal(order.machine_id,machine.id);
+ assert.equal(order.asset_name,machine.name);
+ db.close();
+});
+
 test('repair request approval is separated from creation and dispatch reduces stock once',()=>{
  const db=setup(),order=request(db);
  assert.equal(order.status,'pending_approval');
