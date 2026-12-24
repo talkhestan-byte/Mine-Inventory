@@ -241,7 +241,8 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
       debit+=d;credit+=cr;clean.push({accountCode:code,debit:d,credit:cr,partyId:l.partyId||null,cashAccountId:l.cashAccountId||null,description:String(l.description||'مانده اول دوره')});
     }
     if(!Number.isSafeInteger(debit)||!Number.isSafeInteger(credit)||debit+credit===0)return res.status(400).json({error:'جمع مانده‌های افتتاحیه معتبر نیست.'});
-    const openingEquity=db.prepare("SELECT code FROM acc_accounts WHERE code='32' AND account_type='equity' AND active=1").get();if(debit!==credit&&!openingEquity)return res.status(409).json({error:'حساب ۳۲ سود و زیان انباشته در کدینگ فعال نیست؛ ابتدا کدینگ را اصلاح کنید.'});\n     if(debit>credit)clean.push({accountCode:'32',debit:0,credit:debit-credit,description:'طرف مقابل سند افتتاحیه'});
+    const openingEquity=db.prepare("SELECT code FROM acc_accounts WHERE code='32' AND account_type='equity' AND active=1").get();if(debit!==credit&&!openingEquity)return res.status(409).json({error:'حساب ۳۲ سود و زیان انباشته در کدینگ فعال نیست؛ ابتدا کدینگ را اصلاح کنید.'});
+     if(debit>credit)clean.push({accountCode:'32',debit:0,credit:debit-credit,description:'طرف مقابل سند افتتاحیه'});
     if(credit>debit)clean.push({accountCode:'32',debit:credit-debit,credit:0,description:'طرف مقابل سند افتتاحیه'});
     const id=randomUUID(),number='OPEN-'+period.id;
     try{
