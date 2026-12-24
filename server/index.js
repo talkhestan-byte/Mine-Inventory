@@ -22,6 +22,7 @@ import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 import { applyStockCommandToSnapshot } from './stock-command.js';
 import { initializeWarehouseStore, syncWarehouseStore, loadWarehouseStore } from './warehouse-store.js';
+import { initializeRepairs, createRepairOrder, listRepairOrders, getRepairOrder, approveRepairOrder, dispatchRepairOrder, receiveRepairOrder } from './repairs.js';
 import { initializeProcurement, createSupplier, listSuppliers, createPurchaseOrder, getPurchaseOrder, listPurchaseOrders, approvePurchaseOrder, receivePurchaseOrder, createStockReservation, closeStockReservation, listStockReservations, getReservedQuantity, validateUnreservedOutflow, consumeReservationsForSource, createStockReturn, getStockReturn, listStockReturns, approveStockReturn, postStockReturn } from './procurement.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -133,7 +134,7 @@ const PORT = Number(process.env.PORT || 8091);
 const HOST = process.env.HOST || '0.0.0.0';
 const COOKIE = 'mine_inventory_session';
 const tokenOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' };
-const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','procurement','machines','fuel-oil','stocktake','reports','settings','app-state'];
+const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','procurement','repairs','machines','fuel-oil','stocktake','reports','settings','app-state'];
 const warehouseNames = [
   'انبار روغن و گریس و فیلتر',
   'انبار سوخت',
@@ -144,6 +145,7 @@ const warehouseNames = [
 const initialWarehouseSnapshotRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
 initializeWarehouseStore(db,initialWarehouseSnapshotRow?JSON.parse(initialWarehouseSnapshotRow.data_json).snapshot||{}:null);
 initializeProcurement(db);
+initializeRepairs(db);
 const allActions = ['read','create','update','delete','approve'];
 const policy = {
   manager: Object.fromEntries(modules.map(m => [m, allActions])),
@@ -773,6 +775,57 @@ app.post('/api/procurement/orders/:id/receive',auth,permit('procurement','update
     });
     res.status(201).json(commit());
   }catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره رسید خرید تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+
+app.get('/api/repairs',auth,permit('repairs','read'),(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده پرونده‌های تعمیرات ندارید.'});
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):warehouseNames;
+  if(!warehouses.length)return res.status(403).json({error:'برای حساب شما انباری مجاز نشده است.'});
+  res.json(listRepairOrders(db,warehouses));
+});
+app.post('/api/repairs',auth,permit('repairs','create'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت درخواست تعمیرات برای این نقش مجاز نیست.'});
+  const warehouse=String(req.body?.warehouse||'');
+  if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده برای تعمیرات دسترسی ندارید.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
+  try{const row=createRepairOrder(db,req.body||{},req.user.id,warehouseNames,items);audit(req.user,'create_repair_order','repairs',row.id,row.number);res.status(201).json(row);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره درخواست تعمیرات تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/repairs/:id/approve',auth,permit('repairs','approve'),(req,res)=>{
+  if(req.user.role!=='manager')return res.status(403).json({error:'تصویب درخواست تعمیرات فقط در اختیار مدیر معدن است.'});
+  try{const row=approveRepairOrder(db,String(req.params.id),req.user.id);audit(req.user,'approve_repair_order','repairs',row.id,row.number);res.json(row);}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/repairs/:id/dispatch',auth,permit('repairs','update'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ارسال کالا برای تعمیر برای این نقش مجاز نیست.'});
+  const current=getRepairOrder(db,String(req.params.id));
+  if(!current)return res.status(404).json({error:'درخواست تعمیرات پیدا نشد.'});
+  if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این درخواست تعمیرات دسترسی ندارید.'});
+  try{
+    const result=db.transaction(()=>{
+      const posted=dispatchRepairOrder(db,current.id,req.body||{},req.user.id);
+      const snapshotVersion=refreshSnapshotLedgerMirror(req.user);
+      audit(req.user,'dispatch_repair_order','repairs',current.id,current.number);
+      return {...posted,snapshotVersion};
+    })();
+    res.status(201).json(result);
+  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/repairs/:id/receive',auth,permit('repairs','update'),(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دریافت کالای تعمیرشده برای این نقش مجاز نیست.'});
+  const current=getRepairOrder(db,String(req.params.id));
+  if(!current)return res.status(404).json({error:'درخواست تعمیرات پیدا نشد.'});
+  if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این درخواست تعمیرات دسترسی ندارید.'});
+  try{
+    const result=db.transaction(()=>{
+      const received=receiveRepairOrder(db,current.id,req.body||{},req.user.id);
+      const snapshotVersion=refreshSnapshotLedgerMirror(req.user);
+      audit(req.user,'receive_repair_order','repairs',current.id,received.receipt.receiptNo);
+      return {...received,snapshotVersion};
+    })();
+    res.status(201).json(result);
+  }catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره رسید تعمیرات تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 
 app.get('/api/stock-reservations',auth,permit('procurement','read'),(req,res)=>{
