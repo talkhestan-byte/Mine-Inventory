@@ -345,7 +345,9 @@ app.post('/api/numbering/:type', auth, (req,res) => {
   const type=String(req.params.type||'');
   const prefixes={receipt:'RC',issue:'IS',transfer:'TR',request:'RQ'};
   if(!prefixes[type])return res.status(400).json({error:'نوع سند برای شماره‌گذاری معتبر نیست.'});
-  const day=new Date().toISOString().slice(0,10).replace(/-/g,'');
+  const dateParts=new Intl.DateTimeFormat('en-US-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const datePart=type=>dateParts.find(part=>part.type===type)?.value||'';
+  const day=datePart('year')+datePart('month')+datePart('day');
   const allocate=db.transaction(()=>{
     const current=db.prepare('SELECT last_number FROM document_sequences WHERE type=? AND day=?').get(type,day);
     const sequence=(current?.last_number||0)+1;
