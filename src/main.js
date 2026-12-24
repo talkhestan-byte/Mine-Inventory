@@ -355,7 +355,7 @@ function renderUserAdministration(view='users',editId=''){
  } else {
   body='<section class="acc-panel"><div class="acc-head"><div><h3>فهرست کاربران سامانه</h3><small>مدیریت مشخصات، نقش و وضعیت حساب‌ها</small></div><button class="acc-btn primary" data-acc-view="user-new">＋ تعریف کاربر جدید</button></div><div class="acc-table-wrap"><table class="acc-table"><thead><tr><th>نام و نام خانوادگی</th><th>نام کاربری</th><th>شماره تماس</th><th>نقش</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>'+(roleState.users.length?roleState.users.map(u=>'<tr><td>'+invEscape(u.name)+'</td><td>'+invEscape(u.username)+'</td><td>'+invEscape(u.phone||'—')+'</td><td>'+invEscape(roleState.roles.find(r=>r.id===u.roleId)?.name||'—')+'</td><td>'+(u.active?'فعال':'غیرفعال')+'</td><td><button class="acc-btn" data-acc-edit="'+u.id+'">ویرایش</button> <button class="acc-btn" data-acc-toggle="'+u.id+'">'+(u.active?'غیرفعال‌کردن':'فعال‌کردن')+'</button></td></tr>').join(''):'<tr><td colspan="6" style="text-align:center;padding:24px;color:#7b877e">هنوز کاربری تعریف نشده است. اولین کاربر را مدیر سامانه پس از اتصال سرور ایجاد می‌کند.</td></tr>')+'</tbody></table></div></section><section class="acc-panel"><h3>راهنمای نقش‌ها</h3><p>فقط سه نقش سازمانی تعریف شده است: مدیر معدن، حسابدار و انباردار. مجوزهای هر نقش در بخش «نقش‌ها» قابل مشاهده است.</p></section>';
  }
- mainContent.innerHTML='<div class="acc-wrap" data-role-id="'+(view==='role-edit'?(role?.id||'manager'):'')+'"><div class="acc-head"><div><h2>مدیریت کاربران و دسترسی‌ها</h2><p>تعریف حساب‌ها، نقش‌های سازمانی و کنترل عملیات</p></div></div><div class="acc-tabs"><button class="acc-tab '+(['users','user-new','user-edit'].includes(view)?'active':'')+'" data-acc-view="users">کاربران</button><button class="acc-tab '+(['roles','role-edit'].includes(view)?'active':'')+'" data-acc-view="roles">نقش‌ها و دسترسی‌ها</button><button class="acc-tab '+(view==='audit'?'active':'')+'" data-acc-view="audit">سوابق تغییرات</button></div><div class="acc-note">محدودیت فنی مهم: این بخش فعلاً رابط و تنظیمات موقت در حافظه همین مرورگر است؛ هنوز ورود امن، رمزنگاری رمزها، اعمال اجباری مجوزها و همگام‌سازی کاربران بین دستگاه‌ها فعال نیست. برای استفاده عملیاتی باید احراز هویت و پایگاه داده روی سرور ویندوز معدن پیاده‌سازی شود.</div>'+body+'</div>';
+ mainContent.innerHTML='<div class="acc-wrap" data-role-id="'+(view==='role-edit'?(role?.id||'manager'):'')+'"><div class="acc-head"><div><h2>مدیریت کاربران و دسترسی‌ها</h2><p>تعریف حساب‌ها، نقش‌های سازمانی و کنترل عملیات</p></div></div><div class="acc-tabs"><button class="acc-tab '+(['users','user-new','user-edit'].includes(view)?'active':'')+'" data-acc-view="users">کاربران</button><button class="acc-tab '+(['roles','role-edit'].includes(view)?'active':'')+'" data-acc-view="roles">نقش‌ها و دسترسی‌ها</button><button class="acc-tab '+(view==='audit'?'active':'')+'" data-acc-view="audit">سوابق تغییرات</button></div><div class="acc-note">حساب‌های کاربری در پایگاه داده مرکزی مدیریت می‌شوند. تغییر نقش و وضعیت حساب از طریق سرور اعمال می‌شود.</div>'+body+'</div>';
 }
 document.addEventListener('click',async event=>{
  const view=event.target.closest('[data-acc-view]');if(view){renderUserAdministration(view.dataset.accView);return;}
@@ -389,6 +389,8 @@ document.addEventListener('click',async event=>{
    catch(error){alert(error.message);}
   }
  }
+
+});
 
 
 
