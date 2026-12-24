@@ -50,6 +50,7 @@ function transferRender(tab='overview'){
   body=(tab==='overview'?'<div class="transfer-cards"><div class="transfer-card"><small>کل اسناد</small><b>'+records.length+'</b></div><div class="transfer-card"><small>در انتظار تأیید</small><b>'+count('pending')+'</b></div><div class="transfer-card"><small>در انتظار دریافت</small><b>'+count('dispatched')+'</b></div><div class="transfer-card"><small>تکمیل‌شده</small><b>'+count('completed')+'</b></div></div>':'')+'<section class="transfer-panel"><h3>'+(tab==='requests'?'درخواست‌های در جریان':tab==='approval'?'تأیید و تحویل':tab==='history'?'سوابق اسناد':tab==='reports'?'گزارش گردش انتقال':'آخرین جابه‌جایی‌ها')+'</h3>'+transferList(subset)+'</section>';
  }
  mainContent.innerHTML=transferShell;document.querySelector('#transfer-view').innerHTML=body;
+ if(tab==='new'&&!d?.id)assignServerDocumentNumber('transfer','#tr-no','[data-transfer-create]');
  document.querySelectorAll('.transfer-tab').forEach(b=>b.classList.toggle('active',b.dataset.transferTab===tab));
 }
 function openTransfer(tab){transferRender(tab);}
@@ -165,6 +166,7 @@ function renderInventoryDocs(mode,tab='list'){
  body=d?'<section class="inv-panel"><h3>جزئیات سند '+d.no+'</h3><div class="inv-grid"><div>تاریخ: '+d.date+'</div><div>انبار: '+invEscape(d.store)+'</div><div>طرف سند: '+invEscape(d.party)+'</div><div>نوع: '+invEscape(d.type)+'</div><div>وضعیت: '+d.status+'</div><div>ثبت‌کننده: کاربر جاری</div></div><section class="inv-panel"><h3>تصاویر و مدارک پیوست</h3>'+(d.images?.length?d.images.map((src,i)=>'<a href="'+src+'" target="_blank" rel="noopener"><img src="'+src+'" alt="مدرک '+(i+1)+'" style="width:110px;height:85px;object-fit:cover;margin:5px;border:1px solid #ccd5cc;border-radius:5px"></a>').join(''):'هنوز تصویری برای این سند ثبت نشده است.')+'</section><div class="inv-table-wrap" style="margin-top:14px"><table class="inv-table"><thead><tr><th>نام کالا</th><th>کد</th><th>واحد</th><th>مقدار</th><th>قیمت / شرح</th><th>محل</th></tr></thead><tbody>'+invRenderRows(d)+'</tbody></table></div>'+(mode==='issue'?'<section class="inv-panel"><h3>گردش تحویل کالا و تأیید دریافت</h3><div class="inv-grid"><label class="inv-field">تحویل‌دهنده<input id="inv-deliverer" value="'+invEscape(d.deliverer||'')+'" placeholder="نام تحویل‌دهنده"></label><label class="inv-field">تحویل‌گیرنده نهایی<input id="inv-receiver" value="'+invEscape(d.receiver||'')+'" placeholder="نام تحویل‌گیرنده"></label><label class="inv-field">تاریخ و ساعت تحویل<input id="inv-delivery-time" value="'+invEscape(d.deliveryTime||'')+'" placeholder="تاریخ و ساعت"></label><label class="inv-field">وضعیت دریافت<select id="inv-receive-status"><option '+(d.receiveStatus==='در انتظار دریافت'?'selected':'')+'>در انتظار دریافت</option><option '+(d.receiveStatus==='دریافت کامل'?'selected':'')+'>دریافت کامل</option><option '+(d.receiveStatus==='دریافت با مغایرت'?'selected':'')+'>دریافت با مغایرت</option></select></label><label class="inv-field inv-wide">شرح کسری، خرابی یا مغایرت<textarea id="inv-discrepancy">'+invEscape(d.discrepancy||'')+'</textarea></label></div><div class="inv-actions"><button class="inv-btn primary" data-inv-delivery-save="'+d.id+'">ثبت اطلاعات تحویل / دریافت</button></div></section>':'')+'<div class="inv-actions">'+(d.status==='در انتظار تأیید'?'<button class="inv-btn primary" data-inv-finalize="'+d.id+'">تأیید نهایی و '+(receipt?'افزایش':'ثبت')+' موجودی</button>':'')+'<button class="inv-btn" data-inv-print="'+d.id+'">چاپ فرم A4 / قبض تحویل</button><button class="inv-btn" data-inv-tab="list">بازگشت به فهرست</button></div><div class="inv-note">سوابق این سند در داده‌های مرکزی سامانه ثبت می‌شود؛ در پیش‌نمایش GitHub Pages اطلاعات فقط محلی و آزمایشی است.</div></section>':'<section class="inv-panel">سند پیدا نشد.</section>';
  }
  mainContent.innerHTML='<div class="inv-wrap"><div class="inv-head"><div><h2>'+label+'</h2><p>'+(receipt?'ثبت ورود کالا، بررسی و تأیید رسید':'ثبت خروج کالا، تعیین مصرف‌کننده و کنترل مقدار')+'</p></div></div><div class="inv-tabs"><button class="inv-tab '+(tab==='list'?'active':'')+'" data-inv-tab="list">فهرست اسناد</button><button class="inv-tab '+(tab==='new'?'active':'')+'" data-inv-tab="new">ثبت سند جدید</button></div>'+body+'</div>';
+ if(tab==='new')assignServerDocumentNumber(receipt?'receipt':'issue','#inv-no','[data-inv-save]');
 }
 document.addEventListener('change',async event=>{if(event.target.id==='inv-images'){window.__invImages=[];const preview=document.querySelector('#inv-image-preview');if(preview)preview.innerHTML='';for(const file of [...(event.target.files||[])]){try{const saved=await api.uploadAttachment(file);window.__invImages.push(saved.url);if(preview){const img=document.createElement('img');img.src=saved.url;img.style='width:100px;height:75px;object-fit:cover;margin:5px;border:1px solid #ccc';preview.appendChild(img);}}catch(error){alert(error.message);}}}});
 document.addEventListener('click',async event=>{
@@ -596,6 +598,19 @@ let centralSnapshotReady=false;
 let centralSnapshotExists=false;
 let centralSnapshotVersion=1;
 let centralSnapshotQueue=Promise.resolve();
+async function assignServerDocumentNumber(type, inputSelector, buttonSelector) {
+  if(!centralServerMode||!centralSession)return;
+  const input=document.querySelector(inputSelector);if(!input)return;
+  const buttons=[...document.querySelectorAll(buttonSelector)];
+  buttons.forEach(button=>button.disabled=true);
+  try {
+    const result=await api.nextDocumentNumber(type);
+    if(document.querySelector(inputSelector)===input)input.value=result.number;
+    buttons.forEach(button=>button.disabled=false);
+  } catch(error) {
+    alert('شماره یکتای سند از سرور دریافت نشد؛ برای جلوگیری از شماره تکراری، ثبت سند غیرفعال ماند. '+error.message);
+  }
+}
 function applyCentralSnapshot(snapshot){
  if(!snapshot||typeof snapshot!=='object')return;
  if(snapshot.masterState){masterState.items=Array.isArray(snapshot.masterState.items)?snapshot.masterState.items:[];masterState.groups=Array.isArray(snapshot.masterState.groups)?snapshot.masterState.groups:[];masterState.locations=Array.isArray(snapshot.masterState.locations)?snapshot.masterState.locations:[];}
