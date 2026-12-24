@@ -200,6 +200,18 @@ export function createStockTransaction(db, input, actorId) {
       return { id: existing.id, sourceType, sourceId, documentNo: existing.document_no, date: existing.movement_date,
         lineCount: oldLines.length, duplicate: true };
     }
+    // Moving-average valuation is chronological. Reject a late posting that would
+    // rewrite the historical cost sequence; use a dated reversal/correction workflow instead.
+    for (const line of normalized) {
+      const latest = db.prepare(`SELECT MAX(t.movement_date) AS latestDate
+        FROM stock_movements m JOIN stock_transactions t ON t.id=m.transaction_id
+        WHERE m.item_code=? AND m.warehouse=?`).get(line.itemCode, line.warehouse)?.latestDate;
+      if (latest && movementDate < latest) {
+        const error = new Error('ثبت گردش با تاریخ قدیمی‌تر از آخرین گردش این کالا در انبار مجاز نیست؛ برای اصلاح سوابق، از فرایند سند اصلاحی با تأیید مدیر استفاده کنید.');
+        error.status = 409;
+        throw error;
+      }
+    }
     for (const line of normalized) {
       if (line.unitCost === null) {
         if (line.direction === 'OUT') line.unitCost = movingAverageBefore(db,line.itemCode,line.warehouse);
