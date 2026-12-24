@@ -149,6 +149,11 @@ function validateStockDocumentWrite(req,res,next){
     ['request','requisition',incoming?.stockRequestState,current?.stockRequestState]
   ];
   for(const [type,kind,nextRows,oldRows] of groups){
+    for(const doc of Array.isArray(nextRows)?nextRows:[]){
+      const old=(Array.isArray(oldRows)?oldRows:[]).find(item=>String(item?.id)===String(doc?.id));
+      if((!old||String(old.date||'')!==String(doc.date||''))&&!isValidJalaliDate(doc.date))
+        return res.status(400).json({error:'تاریخ سند باید معتبر و به تقویم شمسی با قالب سال/ماه/روز باشد.'});
+    }
     const previous=new Map((Array.isArray(oldRows)?oldRows:[]).filter(x=>x?.id!=null).map(x=>[String(x.id),x]));
     for(const doc of Array.isArray(nextRows)?nextRows:[]){
       const old=previous.get(String(doc.id));
@@ -159,7 +164,19 @@ function validateStockDocumentWrite(req,res,next){
       }
     }
   }
-  const hasTransaction=(sourceType,sourceId)=>Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType,String(sourceId)));
+  for(const [rows,oldRows] of [
+    [incoming?.machineState?.usage,current?.machineState?.usage],
+    [incoming?.fuelOilState?.records,current?.fuelOilState?.records],
+    [incoming?.stocktakeState?.sessions,current?.stocktakeState?.sessions]
+  ]){
+    const oldMap=new Map((Array.isArray(oldRows)?oldRows:[]).map(item=>[String(item.id),item]));
+    for(const doc of Array.isArray(rows)?rows:[]){
+      const old=oldMap.get(String(doc.id));
+      if((!old||String(old.date||'')!==String(doc.date||''))&&!isValidJalaliDate(doc.date))
+        return res.status(400).json({error:'تاریخ عملیات باید معتبر و به تقویم شمسی با قالب سال/ماه/روز باشد.'});
+    }
+  }
+    const hasTransaction=(sourceType,sourceId)=>Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType,String(sourceId)));
   try{validateStockDocumentTransitions(incoming,current,hasTransaction);}
   catch(error){return res.status(error.status||409).json({error:error.message});}
   next();
