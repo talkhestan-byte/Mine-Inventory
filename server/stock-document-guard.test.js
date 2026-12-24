@@ -58,3 +58,36 @@ test('newly applied stocktake lines require a stocktake transaction; old applied
   assert.throws(()=>validateStockDocumentTransitions(next,old,()=>false),/انبارگردانی/);
   assert.equal(validateStockDocumentTransitions(next,old,has),true);
 });
+
+test('document histories are append-only for receipts, issues and transfers', () => {
+  const old=base(), next=base();
+  old.inventoryDocState.receipt.push({id:'r1',no:'RC-1',status:'پیش‌نویس',history:[{action:'created'}],lines:[]});
+  next.inventoryDocState.receipt.push({id:'r1',no:'RC-1',status:'پیش‌نویس',history:[],lines:[]});
+  assert.throws(()=>validateStockDocumentTransitions(next,old,()=>false),/تاریخچه سند/);
+  next.inventoryDocState.receipt[0].history=[{action:'created'},{action:'edited'}];
+  assert.equal(validateStockDocumentTransitions(next,old,()=>false),true);
+  old.transferState.records.push({id:'t1',no:'TR-1',history:[{action:'created'}],lines:[]});
+  next.transferState.records.push({id:'t1',no:'TR-1',history:[{action:'tampered'}],lines:[]});
+  assert.throws(()=>validateStockDocumentTransitions(next,old,()=>false),/تاریخچه سند/);
+});
+
+test('documents with posted ledger transactions cannot be deleted even if status is not final', () => {
+  const old=base(), next=base();
+  old.inventoryDocState.issue.push({id:'i1',no:'IS-1',status:'آماده تحویل',lines:[]});
+  assert.throws(()=>validateStockDocumentTransitions(next,old,has),/حذف سند قطعی یا دارای گردش/);
+  old.transferState.records.push({id:'t1',no:'TR-1',status:'pending',lines:[]});
+  assert.throws(()=>validateStockDocumentTransitions(next,old,has),/حذف انتقال قطعی یا دارای گردش/);
+});
+
+test('machine, fuel and stocktake histories cannot be erased after posting', () => {
+  for (const [oldKey, id, type, message] of [
+    ['machineState','m1','machine_usage','حذف سابقه مصرف'],
+    ['fuelOilState','f1','fuel_usage','حذف سابقه تحویل'],
+    ['stocktakeState','s1','stocktake','حذف سابقه انبارگردانی']
+  ]) {
+    const old=base(), next=base();
+    const bucket=oldKey==='machineState'?'usage':oldKey==='fuelOilState'?'records':'sessions';
+    old[oldKey][bucket].push({id,no:id,lines:[]});
+    assert.throws(()=>validateStockDocumentTransitions(next,old,(t,x)=>t===type&&x===id),new RegExp(message));
+  }
+});
