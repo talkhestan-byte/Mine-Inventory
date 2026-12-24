@@ -21,7 +21,7 @@ import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 import { applyStockCommandToSnapshot } from './stock-command.js';
 import { initializeWarehouseStore, syncWarehouseStore, loadWarehouseStore } from './warehouse-store.js';
-import { initializeProcurement, createSupplier, listSuppliers, createPurchaseOrder, getPurchaseOrder, listPurchaseOrders, approvePurchaseOrder, receivePurchaseOrder, createStockReservation, closeStockReservation, listStockReservations, validateUnreservedOutflow, consumeReservationsForSource, createStockReturn, getStockReturn, listStockReturns, approveStockReturn, postStockReturn } from './procurement.js';
+import { initializeProcurement, createSupplier, listSuppliers, createPurchaseOrder, getPurchaseOrder, listPurchaseOrders, approvePurchaseOrder, receivePurchaseOrder, createStockReservation, closeStockReservation, listStockReservations, getReservedQuantity, validateUnreservedOutflow, consumeReservationsForSource, createStockReturn, getStockReturn, listStockReturns, approveStockReturn, postStockReturn } from './procurement.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -577,14 +577,14 @@ app.get('/api/stock-ledger/balances', auth, (req,res) => {
   const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
   if(req.user.role==='storekeeper'&&req.query.warehouse&&!warehouses.includes(String(req.query.warehouse)))return res.status(403).json({error:'به این انبار دسترسی ندارید.'});
   if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
-  res.json(getStockBalances(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse, warehouses }));
+  res.json(getStockBalances(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse, warehouses }).map(row=>{const reservedQuantity=getReservedQuantity(db,row.itemCode,row.warehouse);return {...row,reservedQuantity,availableQuantity:Math.max(0,row.balance-reservedQuantity)};}));
 });
 app.get('/api/stock-ledger/valuation', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده ارزش موجودی ندارید.'});
   const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
   if(req.user.role==='storekeeper'&&req.query.warehouse&&!warehouses.includes(String(req.query.warehouse)))return res.status(403).json({error:'به این انبار دسترسی ندارید.'});
   if(req.user.role==='storekeeper'&&!warehouses.length)return res.status(403).json({error:'هنوز هیچ انباری برای حساب شما مجاز نشده است.'});
-  res.json(getStockValuation(db, {itemCode:req.query.itemCode,warehouse:req.query.warehouse,warehouses}));
+  res.json(getStockValuation(db, {itemCode:req.query.itemCode,warehouse:req.query.warehouse,warehouses}).map(row=>{const reservedQuantity=getReservedQuantity(db,row.itemCode,row.warehouse);return {...row,reservedQuantity,availableQuantity:Math.max(0,row.balance-reservedQuantity)};}));
 });
 app.get('/api/stock-ledger/movements', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده گردش موجودی ندارید.'});
