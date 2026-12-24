@@ -135,8 +135,18 @@ export function createStockTransaction(db, input, actorId) {
   });
 
   const run = db.transaction(() => {
-    if (db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType, sourceId)) {
-      const error = new Error('این سند قبلاً در دفتر گردش ثبت شده است.'); error.status = 409; throw error;
+    const existing = db.prepare('SELECT * FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType, sourceId);
+    if (existing) {
+      const oldLines = db.prepare('SELECT item_code,item_name,unit,warehouse,direction,quantity,unit_cost FROM stock_movements WHERE transaction_id=? ORDER BY line_no').all(existing.id);
+      const same = oldLines.length === normalized.length && oldLines.every((old, index) => {
+        const next = normalized[index];
+        return old.item_code === next.itemCode && old.item_name === next.itemName && old.unit === next.unit &&
+          old.warehouse === next.warehouse && old.direction === next.direction &&
+          Math.abs(old.quantity - next.quantity) < 0.0000001 && old.unit_cost === next.unitCost;
+      });
+      if (!same) { const error = new Error('شماره سند قبلاً با ردیف‌های متفاوت در دفتر گردش ثبت شده است.'); error.status = 409; throw error; }
+      return { id: existing.id, sourceType, sourceId, documentNo: existing.document_no, date: existing.movement_date,
+        lineCount: oldLines.length, duplicate: true };
     }
     const deltas = new Map();
     for (const line of normalized) {
