@@ -7,6 +7,27 @@ const issueFinal = d => ['آماده تحویل','تحویل‌شده','دریا
 const transferFinal = d => d?.status === 'completed';
 const docCore = d => ({ no:d.no,date:d.date,type:d.type,store:d.store,party:d.party,ref:d.ref,desc:d.desc,lines:d.lines });
 const transferCore = d => ({ no:d.no,date:d.date,requester:d.requester,source:d.source,destination:d.destination,lines:d.lines });
+function validateStatusTransition(next, previous, allowed, label) {
+  if (!previous || next.status === previous.status) return;
+  const choices = allowed[previous.status] || [];
+  if (!choices.includes(next.status))
+    fail('تغییر وضعیت سند ' + label + ' از «' + previous.status + '» به «' + next.status + '» مجاز نیست.');
+}
+const receiptTransitions = {
+  'پیش‌نویس':['در انتظار تأیید'],
+  'در انتظار تأیید':['تأیید شده']
+};
+const issueTransitions = {
+  'پیش‌نویس':['در انتظار تأیید'],
+  'در انتظار تأیید':['آماده تحویل'],
+  'آماده تحویل':['تحویل‌شده'],
+  'تحویل‌شده':['دریافت تأیید شد']
+};
+const transferTransitions = {
+  pending:['approved','rejected'],
+  approved:['dispatched'],
+  dispatched:['completed']
+};
 function validateHistoryAppendOnly(next, previous, label) {
   const oldHistory = arr(previous?.history);
   const nextHistory = arr(next?.history);
