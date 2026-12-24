@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+CREATE TABLE IF NOT EXISTS document_sequences (
+  type TEXT NOT NULL,
+  day TEXT NOT NULL,
+  last_number INTEGER NOT NULL,
+  PRIMARY KEY(type,day)
+);
 CREATE TABLE IF NOT EXISTS role_permissions (
   role TEXT PRIMARY KEY CHECK(role IN ('manager','accountant','storekeeper')),
   permissions_json TEXT NOT NULL,
@@ -243,6 +249,24 @@ app.post('/api/auth/change-password', auth, (req, res) => {
   audit(req.user, 'change_password', 'users');
   res.clearCookie(COOKIE, tokenOptions);
   res.json({ ok: true, message: 'رمز تغییر کرد؛ دوباره وارد شوید.' });
+});
+
+app.post('/api/numbering/:type', auth, (req,res) => {
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'شماره‌گذاری اسناد برای این نقش مجاز نیست.'});
+  const type=String(req.params.type||'');
+  const prefixes={receipt:'RC',issue:'IS',transfer:'TR',request:'RQ'};
+  if(!prefixes[type])return res.status(400).json({error:'نوع سند برای شماره‌گذاری معتبر نیست.'});
+  const day=new Date().toISOString().slice(0,10).replace(/-/g,'');
+  const allocate=db.transaction(()=>{
+    const current=db.prepare('SELECT last_number FROM document_sequences WHERE type=? AND day=?').get(type,day);
+    const next=(current?.last_number||0)+1;
+    db.prepare('INSERT INTO document_sequences(type,day,last_number) VALUES(?,?,?) ON CONFLICT(type,day) DO UPDATE SET last_number=excluded.last_number').run(type,day,next);
+    return next;
+  });
+  const sequence=allocate();
+  const number=prefixes[type]+'-'+day+'-'+String(sequence).padStart(6,'0');
+  audit(req.user,'allocate_document_number',type,number);
+  res.status(201).json({number,sequence,day});
 });
 
 app.get('/api/permissions', auth, (req,res) => {
