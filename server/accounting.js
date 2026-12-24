@@ -331,11 +331,14 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
 
   app.post('/api/accounting/periods/:id/close',auth,(req,res)=>{
     if(req.user.role!=='manager')return res.status(403).json({error:'بستن دوره مالی فقط با تأیید مدیر معدن مجاز است.'});
-    const period=db.prepare('SELECT * FROM acc_fiscal_periods WHERE id=?').get(req.params.id);if(!period)return res.status(404).json({error:'دوره مالی پیدا نشد.'});
+    const period=db.prepare('SELECT * FROM acc_fiscal_periods WHERE id=?').get(req.params.id);
+    if(!period)return res.status(404).json({error:'دوره مالی پیدا نشد.'});
+    if(period.status!=='open')return res.status(409).json({error:'این دوره مالی قبلاً بسته شده است.'});
     const drafts=db.prepare("SELECT COUNT(*) n FROM acc_journals WHERE fiscal_period_id=? AND status='draft'").get(period.id).n;
     if(drafts)return res.status(409).json({error:'تا تعیین تکلیف اسناد پیش‌نویس، دوره مالی بسته نمی‌شود.'});
-    db.prepare("UPDATE acc_fiscal_periods SET status='closed' WHERE id=? AND status='open'").run(period.id);
-    audit(req.user,'close','accounting-periods',period.id,period.title);res.json({ok:true,status:'closed'});
+    // Never label a period closed until year-end closing and next-period opening
+    // journals are implemented and posted. A status-only close corrupts continuity.
+    return res.status(409).json({error:'اختتامیه حساب‌ها، انتقال سود و زیان و سند افتتاحیه دوره بعد هنوز تکمیل نشده است؛ دوره باز باقی ماند و هیچ تغییری در حساب‌ها انجام نشد.'});
   });
 
 }
