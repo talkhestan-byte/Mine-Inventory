@@ -352,6 +352,7 @@ const reportCss=document.createElement('style');
 reportCss.textContent=".rep-wrap{direction:rtl;color:#26352f}.rep-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:4px 0 14px}.rep-head h2{margin:0;color:#174b3b;font-size:19px}.rep-head p{margin:5px 0;color:#78857c;font-size:11px}.rep-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #d8dfd8;margin-bottom:13px}.rep-tab{border:0;border-radius:6px 6px 0 0;padding:10px 14px;background:#e9eee9;color:#315544;font:inherit;font-size:12px;cursor:pointer}.rep-tab.active{background:#174b3b;color:white}.rep-panel,.rep-card{background:#fff;border:1px solid #d9dfd8;border-radius:8px;padding:14px;margin-bottom:12px}.rep-panel h3{margin:0 0 13px;color:#174b3b;font-size:14px;border-bottom:1px solid #e8ece7;padding-bottom:9px}.rep-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.rep-field{display:flex;flex-direction:column;gap:6px;color:#53645a;font-size:11px}.rep-field input,.rep-field select{width:100%;min-width:0;box-sizing:border-box;border:1px solid #cbd5cc;border-radius:6px;padding:9px;background:#fff;color:#243b30;font:inherit;min-height:36px}.rep-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}.rep-card small{display:block;color:#78857c;font-size:11px}.rep-card b{display:block;margin-top:8px;font-size:20px;color:#194b3b}.rep-table-wrap{overflow:auto}.rep-table{width:100%;border-collapse:collapse;min-width:720px;font-size:11px}.rep-table th{background:#edf2ed;color:#36594b;padding:10px;text-align:right}.rep-table td{border-bottom:1px solid #edf0eb;padding:9px}.rep-empty{text-align:center!important;color:#7b877e;padding:22px!important}.rep-note{background:#fff8e6;border:1px solid #ead8a5;padding:10px 12px;border-radius:7px;color:#725b20;font-size:11px;margin:10px 0}.rep-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.rep-btn{border:1px solid #b89a50;background:linear-gradient(#fffdf6,#eee3c5);color:#4d3b12;border-radius:7px;padding:9px 14px;font:inherit;font-size:12px;cursor:pointer}.rep-btn.primary{background:linear-gradient(#1b604d,#0c3e31);color:#fff;border-color:#0b3c30}@media(max-width:750px){.rep-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.rep-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.rep-head{align-items:flex-start;flex-direction:column}}@media(max-width:480px){.rep-filters{grid-template-columns:1fr}}";
 document.head.appendChild(reportCss);
 function reportEvents(){
+ if(centralServerMode&&Array.isArray(window.__centralLedgerEvents))return window.__centralLedgerEvents;
  const events=[];
  for(const mode of ['receipt','issue']) for(const d of inventoryDocState[mode]||[]){
   if(!(['تأیید شده','آماده تحویل','تحویل‌شده','دریافت تأیید شد'].includes(d.status))) continue;
@@ -363,10 +364,18 @@ function reportEvents(){
 }
 function renderInventoryReports(view='overview'){
  const items=masterState.items||[],events=reportEvents();
+ if(centralServerMode&&!window.__centralLedgerLoaded&&!window.__centralLedgerLoading){
+  window.__centralLedgerLoading=true;
+  Promise.all([api.stockMovements({limit:1000}),api.stockBalances()]).then(([movements,balances])=>{
+   window.__centralLedgerEvents=movements.map(m=>({date:m.date,store:m.warehouse,code:m.itemCode,name:m.itemName,unit:m.unit,qty:Number(m.quantity)||0,direction:m.direction==='IN'?'ورود':'خروج',kind:({receipt:'رسید',issue:'حواله',transfer:'انتقال',stocktake:'اصلاح انبارگردانی',machine_usage:'مصرف ماشین‌آلات',fuel_usage:'تحویل سوخت و روغن',opening_balance:'مانده افتتاحیه',reversal:'سند اصلاحی'})[m.sourceType]||m.sourceType,doc:m.documentNo||m.sourceId,party:m.transactionNote||m.note||''}));
+   window.__centralLedgerBalances=balances;window.__centralLedgerLoaded=true;window.__centralLedgerLoading=false;
+   renderInventoryReports(view);
+  }).catch(error=>{window.__centralLedgerLoading=false;console.error('Loading server stock ledger failed:',error);});
+ }
  const itemVal=document.querySelector('#rep-item')?.value||'',storeVal=document.querySelector('#rep-store')?.value||'',fromVal=document.querySelector('#rep-from')?.value.trim()||'',toVal=document.querySelector('#rep-to')?.value.trim()||'',typeVal=document.querySelector('#rep-type')?.value||'همه';
  const filtered=events.filter(e=>(!itemVal||e.code===itemVal)&&(!storeVal||e.store===storeVal)&&(!fromVal||e.date>=fromVal)&&(!toVal||e.date<=toVal)&&(typeVal==='همه'||(typeVal==='ورود'&&e.direction==='ورود')||(typeVal==='خروج'&&e.direction==='خروج')||(typeVal==='اصلاح'&&e.kind==='اصلاح انبارگردانی')));
  const selected=items.find(x=>x.code===itemVal);
- const stockRows=items.flatMap(it=>warehouseNames.map(st=>({it,st,qty:Number(it.stockByStore?.[st]||0)}))).filter(x=>(!itemVal||x.it.code===itemVal)&&(!storeVal||x.st===storeVal));
+ const stockRows=centralServerMode&&Array.isArray(window.__centralLedgerBalances)?window.__centralLedgerBalances.map(b=>({it:items.find(it=>it.code===b.itemCode)||{code:b.itemCode,name:b.itemName,unit:b.unit},st:b.warehouse,qty:Number(b.balance)||0})).filter(x=>(!itemVal||x.it.code===itemVal)&&(!storeVal||x.st===storeVal)):items.flatMap(it=>warehouseNames.map(st=>({it,st,qty:Number(it.stockByStore?.[st]||0)}))).filter(x=>(!itemVal||x.it.code===itemVal)&&(!storeVal||x.st===storeVal));
  const inbound=filtered.filter(x=>x.direction==='ورود').reduce((a,x)=>a+x.qty,0),outbound=filtered.filter(x=>x.direction==='خروج').reduce((a,x)=>a+x.qty,0);
  let body='';
  if(view==='ledger'){
