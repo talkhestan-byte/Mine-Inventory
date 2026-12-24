@@ -17,7 +17,7 @@ export async function listDatabaseBackups(backupDir) {
   const entries = await fs.readdir(backupDir, { withFileTypes: true });
   const backups = [];
   for (const entry of entries) {
-    if (!entry.isFile() || !/^mine-inventory-[0-9T-]+\.sqlite$/.test(entry.name)) continue;
+    if (!entry.isFile() || !/^mine-inventory-[0-9TZ-]+\.sqlite$/.test(entry.name)) continue;
     const stat = await fs.stat(path.join(backupDir, entry.name));
     backups.push({ filename: entry.name, size: stat.size, createdAt: stat.mtime.toISOString() });
   }
