@@ -678,7 +678,9 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
       if(!stateRow)throw Object.assign(new Error('مخزن اصلی اطلاعات برای ثبت عملیات موجود نیست.'),{status:409});
       const stateData=JSON.parse(stateRow.data_json);
       const snapshot=stateData.snapshot||{};
+      validateUnreservedOutflow(db,req.body.lines,req.body.sourceType,String(req.body.sourceId||''));
       const result=createStockTransaction(db,req.body,req.user.id);
+      consumeReservationsForSource(db,req.body.sourceType,String(req.body.sourceId||''),req.user.id);
       applyStockCommandToSnapshot(snapshot,req.body,req.user);
       const balances=getStockBalances(db);
       const balanceMap=new Map(balances.map(row=>[String(row.itemCode)+'\\u0000'+String(row.warehouse),Number(row.balance)]));
