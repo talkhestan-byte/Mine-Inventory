@@ -667,8 +667,7 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
       const balances=getStockBalances(db);
       const balanceMap=new Map(balances.map(row=>[String(row.itemCode)+'\\u0000'+String(row.warehouse),Number(row.balance)]));
       for(const item of snapshot.masterState?.items||[]){
-        item.stockByStore=item.stockByStore||{};
-        for(const warehouse of warehouseNames)item.stockByStore[warehouse]=balanceMap.get(String(item.code)+'\\u0000'+warehouse)||0;
+        item.stockByStore=Object.fromEntries(warehouseNames.map(warehouse=>[warehouse,balanceMap.get(String(item.code)+'\\u0000'+warehouse)||0]));
       }
       snapshot.savedAt=new Date().toISOString();
       stateData.snapshot=snapshot;
