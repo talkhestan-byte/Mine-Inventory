@@ -8,7 +8,7 @@ function setup(){
   db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,full_name TEXT NOT NULL); INSERT INTO users VALUES(1,'Manager'),(2,'Accountant'),(3,'Storekeeper');");
   initializeAccounting(db);
   const routes=new Map(),app={get:(p,...h)=>routes.set('GET '+p,h.at(-1)),post:(p,...h)=>routes.set('POST '+p,h.at(-1))};
-  registerAccountingRoutes(app,{db,auth:(req,res,next)=>next(),audit:()=>{},isValidJalaliDate:v=>/^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(v),normalizeJalaliDate:v=>String(v||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))});
+  registerAccountingRoutes(app,{db,auth:(req,res,next)=>next(),audit:()=>{},isValidJalaliDate:v=>String(v).length===10&&String(v)[4]==='/'&&String(v)[7]==='/',normalizeJalaliDate:v=>String(v||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))});
   async function call(method,path,{user=1,body={},query={},params={}}={}){
     const handler=routes.get(method+' '+path);assert.ok(handler,'route not found: '+method+' '+path);
     const res={code:200,data:null,status(n){this.code=n;return this;},json(v){this.data=v;return this;}};
