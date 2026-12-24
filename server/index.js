@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements } from './stock-ledger.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 import { validateStockDocumentTransitions } from './stock-document-guard.js';
+import { collectWorkflowTransitions } from './workflow-audit.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -344,7 +345,7 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
   permit(req.params.module,'update')(req,res,() => validateAppStateWrite(req,res,() => validateStockDocumentWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
-    const current = db.prepare('SELECT version FROM records WHERE module=? AND id=?').get(req.params.module,req.params.id);
+    const current = db.prepare('SELECT version,data_json FROM records WHERE module=? AND id=?').get(req.params.module,req.params.id);
     if (!current) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
     if (Number.isInteger(req.body?.expectedVersion) && req.body.expectedVersion !== current.version)
       return res.status(409).json({ error: 'این اطلاعات در دستگاه دیگری تغییر کرده است. برای جلوگیری از حذف تغییرات، صفحه را تازه‌سازی و اطلاعات جدید را دریافت کنید.' });
@@ -352,6 +353,13 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
       .run(JSON.stringify(data),req.user.id,req.params.module,req.params.id,current.version);
     if (!result.changes) return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
     audit(req.user,'update',req.params.module,req.params.id);
+    if(req.params.module==='app-state'){
+      const previousSnapshot=JSON.parse(current.data_json).snapshot||{};
+      const nextSnapshot=data.snapshot||{};
+      for(const event of collectWorkflowTransitions(previousSnapshot,nextSnapshot)){
+        audit(req.user,'workflow_transition',event.kind,event.id,`${event.number} | ${event.fromStatus||'ایجاد'} → ${event.toStatus} | ${event.note}`);
+      }
+    }
     res.json({ id:req.params.id, ...data, _version:current.version+1 });
   }))));
 });
@@ -450,6 +458,12 @@ app.get('/api/backups/:filename', auth, async (req,res) => {
   const available=await listDatabaseBackups(backupDir);
   if(!available.some(item=>item.filename===filename))return res.status(404).json({error:'نسخه پشتیبان پیدا نشد.'});
   res.download(path.join(backupDir,filename),filename);
+});
+
+app.get('/api/workflow/events', auth, permit('app-state','read'), (req,res) => {
+  const limit=Math.max(1,Math.min(1000,Number(req.query.limit)||200));
+  const rows=db.prepare("SELECT username,action AS eventType,module AS documentType,record_id AS documentId,details,created_at AS createdAt FROM audit_logs WHERE action='workflow_transition' ORDER BY id DESC LIMIT ?").all(limit);
+  res.json(rows);
 });
 
 app.get('/api/audit', auth, permit('settings','read'), (req,res) => {
