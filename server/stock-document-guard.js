@@ -7,6 +7,12 @@ const issueFinal = d => ['آماده تحویل','تحویل‌شده','دریا
 const transferFinal = d => d?.status === 'completed';
 const docCore = d => ({ no:d.no,date:d.date,type:d.type,store:d.store,party:d.party,ref:d.ref,desc:d.desc,lines:d.lines });
 const transferCore = d => ({ no:d.no,date:d.date,requester:d.requester,source:d.source,destination:d.destination,lines:d.lines });
+function validateHistoryAppendOnly(next, previous, label) {
+  const oldHistory = arr(previous?.history);
+  const nextHistory = arr(next?.history);
+  if (nextHistory.length < oldHistory.length || !same(nextHistory.slice(0, oldHistory.length), oldHistory))
+    fail('تاریخچه سند ' + label + ' قابل حذف یا ویرایش نیست؛ رویداد جدید باید به انتهای تاریخچه افزوده شود.');
+}
 export function validateStockDocumentTransitions(incoming, current, hasTransaction) {
   const nextDocs = incoming?.inventoryDocState || {};
   const oldDocs = current?.inventoryDocState || {};
@@ -14,9 +20,14 @@ export function validateStockDocumentTransitions(incoming, current, hasTransacti
     const next = byId(nextDocs[kind]), old = byId(oldDocs[kind]);
     for (const [id, doc] of next) {
       const previous = old.get(id);
+      if (previous) {
+        validateHistoryAppendOnly(doc, previous, doc.no || id);
+        if (hasTransaction(kind, id) && !same(docCore(doc), docCore(previous)))
+          fail('مشخصات و اقلام سند دارای گردش ' + (doc.no || id) + ' قابل تغییر نیست؛ برای اصلاح باید سند برگشت ثبت شود.');
+      }
       const isFinal = kind === 'receipt' ? receiptFinal(doc) : issueFinal(doc);
       const wasFinal = kind === 'receipt' ? receiptFinal(previous) : issueFinal(previous);
-      if (previous && wasFinal && !(kind === 'receipt' ? receiptFinal(doc) : issueFinal(doc)))
+      if (previous && wasFinal && !isFinal)
         fail('وضعیت سند نهایی ' + doc.no + ' قابل بازگردانی نیست؛ برای اصلاح باید سند برگشت ثبت شود.');
       if (previous && wasFinal && !same(docCore(doc), docCore(previous)))
         fail('اقلام و مشخصات اصلی سند نهایی ' + doc.no + ' قابل تغییر نیست؛ برای اصلاح باید سند برگشت ثبت شود.');
@@ -25,13 +36,19 @@ export function validateStockDocumentTransitions(incoming, current, hasTransacti
     }
     for (const [id, previous] of old) {
       const wasFinal = kind === 'receipt' ? receiptFinal(previous) : issueFinal(previous);
-      if (wasFinal && !next.has(id)) fail('حذف سند نهایی ' + previous.no + ' مجاز نیست.');
+      if (!next.has(id) && (wasFinal || hasTransaction(kind, id)))
+        fail('حذف سند قطعی یا دارای گردش ' + previous.no + ' مجاز نیست.');
     }
   }
   const nextTransfers = byId(nextDocs.transferState?.records || incoming?.transferState?.records);
   const oldTransfers = byId(current?.transferState?.records);
   for (const [id, doc] of nextTransfers) {
     const previous = oldTransfers.get(id);
+    if (previous) {
+      validateHistoryAppendOnly(doc, previous, doc.no || id);
+      if (hasTransaction('transfer', id) && !same(transferCore(doc), transferCore(previous)))
+        fail('مشخصات و اقلام انتقال دارای گردش ' + (doc.no || id) + ' قابل تغییر نیست.');
+    }
     if (previous && transferFinal(previous) && !transferFinal(doc))
       fail('وضعیت انتقال تکمیل‌شده ' + doc.no + ' قابل بازگردانی نیست.');
     if (previous && transferFinal(previous) && !same(transferCore(doc), transferCore(previous)))
@@ -40,24 +57,40 @@ export function validateStockDocumentTransitions(incoming, current, hasTransacti
       fail('تکمیل انتقال ' + doc.no + ' بدون گردش متناظر دو انبار مجاز نیست.');
   }
   for (const [id, previous] of oldTransfers) {
-    if (transferFinal(previous) && !nextTransfers.has(id)) fail('حذف انتقال تکمیل‌شده ' + previous.no + ' مجاز نیست.');
+    if (!nextTransfers.has(id) && (transferFinal(previous) || hasTransaction('transfer', id)))
+      fail('حذف انتقال قطعی یا دارای گردش ' + previous.no + ' مجاز نیست.');
   }
   const nextUsage = byId(incoming?.machineState?.usage);
   const oldUsage = byId(current?.machineState?.usage);
-  for (const [id] of nextUsage) if (!oldUsage.has(id) && !hasTransaction('machine_usage', id))
-    fail('ثبت مصرف قطعه بدون گردش متناظر در دفتر موجودی مجاز نیست.');
+  for (const [id, record] of nextUsage) {
+    const previous = oldUsage.get(id);
+    if (previous) validateHistoryAppendOnly(record, previous, record.no || id);
+    if (!previous && !hasTransaction('machine_usage', id))
+      fail('ثبت مصرف قطعه بدون گردش متناظر در دفتر موجودی مجاز نیست.');
+  }
+  for (const [id, previous] of oldUsage) if (!nextUsage.has(id) && hasTransaction('machine_usage', id))
+    fail('حذف سابقه مصرف قطعه دارای گردش موجودی مجاز نیست.');
   const nextFuel = byId(incoming?.fuelOilState?.records);
   const oldFuel = byId(current?.fuelOilState?.records);
-  for (const [id] of nextFuel) if (!oldFuel.has(id) && !hasTransaction('fuel_usage', id))
-    fail('ثبت تحویل سوخت و روغن بدون گردش متناظر در دفتر موجودی مجاز نیست.');
+  for (const [id, record] of nextFuel) {
+    const previous = oldFuel.get(id);
+    if (previous) validateHistoryAppendOnly(record, previous, record.no || id);
+    if (!previous && !hasTransaction('fuel_usage', id))
+      fail('ثبت تحویل سوخت و روغن بدون گردش متناظر در دفتر موجودی مجاز نیست.');
+  }
+  for (const [id, previous] of oldFuel) if (!nextFuel.has(id) && hasTransaction('fuel_usage', id))
+    fail('حذف سابقه تحویل سوخت و روغن دارای گردش موجودی مجاز نیست.');
   const nextSessions = byId(incoming?.stocktakeState?.sessions);
   const oldSessions = byId(current?.stocktakeState?.sessions);
   for (const [id, session] of nextSessions) {
     const previous = oldSessions.get(id);
+    if (previous) validateHistoryAppendOnly(session, previous, session.no || id);
     const oldApplied = new Set(arr(previous?.lines).filter(x => x.applied).map(x => String(x.itemCode || x.code)));
     const newlyApplied = arr(session.lines).some(x => x.applied && !oldApplied.has(String(x.itemCode || x.code)));
     if (newlyApplied && !hasTransaction('stocktake', id))
       fail('اعمال انبارگردانی ' + session.no + ' بدون ثبت اصلاح در دفتر موجودی مجاز نیست.');
   }
+  for (const [id, previous] of oldSessions) if (!nextSessions.has(id) && hasTransaction('stocktake', id))
+    fail('حذف سابقه انبارگردانی دارای گردش موجودی مجاز نیست.');
   return true;
 }
