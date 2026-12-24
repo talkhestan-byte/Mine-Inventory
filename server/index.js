@@ -11,6 +11,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements } from './stock-ledger.js';
+import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -102,6 +103,14 @@ policy.accountant.users = ['read'];
 policy.storekeeper.users = ['read'];
 
 function sameJson(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+function validateLedgerSnapshotWrite(req,res,next){
+  if(req.params.module!=='app-state')return next();
+  const snapshot=req.body?.data?.snapshot;
+  if(!snapshot||typeof snapshot!=='object')return res.status(400).json({error:'ساختار اطلاعات اصلی سامانه نامعتبر است.'});
+  try{validateSnapshotStockBalances(snapshot,getStockBalances(db));}
+  catch(error){return res.status(error.status||409).json({error:error.message});}
+  next();
+}
 function validateAppStateWrite(req,res,next){
   if(req.params.module!=='app-state'||req.user.role!=='storekeeper')return next();
   const incoming=req.body?.data?.snapshot;
@@ -250,7 +259,7 @@ app.get('/api/data/:module', auth, (req, res, next) => {
 app.post('/api/data/:module', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
   if (req.params.module === 'app-state' && req.user.role !== 'manager') return res.status(403).json({ error: 'ایجاد مخزن اصلی اطلاعات فقط در اختیار مدیر معدن است.' });
-  permit(req.params.module,'create')(req,res,() => {
+  permit(req.params.module,'create')(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const id = String(req.body.id || randomUUID());
@@ -259,11 +268,11 @@ app.post('/api/data/:module', auth, (req, res, next) => {
       .run(id,req.params.module,JSON.stringify(data),req.user.id,req.user.id);
     audit(req.user,'create',req.params.module,id);
     res.status(201).json({ id, ...data });
-  });
+  }));
 });
 app.put('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
-  permit(req.params.module,'update')(req,res,() => validateAppStateWrite(req,res,() => {
+  permit(req.params.module,'update')(req,res,() => validateAppStateWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const current = db.prepare('SELECT version FROM records WHERE module=? AND id=?').get(req.params.module,req.params.id);
@@ -275,7 +284,7 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
     if (!result.changes) return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
     audit(req.user,'update',req.params.module,req.params.id);
     res.json({ id:req.params.id, ...data, _version:current.version+1 });
-  }));
+  })));
 });
 app.delete('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
