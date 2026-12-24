@@ -132,7 +132,7 @@ const PORT = Number(process.env.PORT || 8091);
 const HOST = process.env.HOST || '0.0.0.0';
 const COOKIE = 'mine_inventory_session';
 const tokenOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' };
-const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings','app-state'];
+const modules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','procurement','machines','fuel-oil','stocktake','reports','settings','app-state'];
 const warehouseNames = [
   'انبار روغن و گریس و فیلتر',
   'انبار سوخت',
