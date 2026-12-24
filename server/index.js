@@ -20,6 +20,7 @@ import { isValidJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 import { applyStockCommandToSnapshot } from './stock-command.js';
+import { initializeWarehouseStore, syncWarehouseStore, loadWarehouseStore } from './warehouse-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -138,6 +139,8 @@ const warehouseNames = [
   'انبار قطعات سنگ‌شکن',
   'انبار قطعات مستعمل'
 ];
+const initialWarehouseSnapshotRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+initializeWarehouseStore(db,initialWarehouseSnapshotRow?JSON.parse(initialWarehouseSnapshotRow.data_json).snapshot||{}:null);
 const allActions = ['read','create','update','delete','approve'];
 const policy = {
   manager: Object.fromEntries(modules.map(m => [m, allActions])),
@@ -501,8 +504,10 @@ app.get('/api/data/:module', auth, (req, res, next) => {
     try{
       res.json(rows.map(row => {
         const data=JSON.parse(row.data_json);
-        if(req.params.module==='app-state'&&req.user.role==='storekeeper'&&data.snapshot)
-          data.snapshot=projectSnapshotForUser(data.snapshot,req.user,warehouses);
+        if(req.params.module==='app-state'&&req.user.role==='storekeeper'&&data.snapshot){
+          const scoped=loadWarehouseStore(db,data.snapshot,warehouses);
+          data.snapshot=projectSnapshotForUser(scoped,req.user,warehouses);
+        }
         return { id: row.id, ...data, _createdAt: row.created_at, _updatedAt: row.updated_at, _version: row.version };
       }));
     }catch(error){return res.status(error.status||400).json({error:error.message});}
@@ -516,9 +521,13 @@ app.post('/api/data/:module', auth, (req, res, next) => {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const id = String(req.body.id || randomUUID());
     if (id.length > 100) return res.status(400).json({ error: 'شناسه نامعتبر است.' });
-    db.prepare('INSERT INTO records(id,module,data_json,created_by,updated_by) VALUES(?,?,?,?,?)')
-      .run(id,req.params.module,JSON.stringify(data),req.user.id,req.user.id);
-    audit(req.user,'create',req.params.module,id);
+    const create=db.transaction(()=>{
+      db.prepare('INSERT INTO records(id,module,data_json,created_by,updated_by) VALUES(?,?,?,?,?)')
+        .run(id,req.params.module,JSON.stringify(data),req.user.id,req.user.id);
+      if(req.params.module==='app-state')syncWarehouseStore(db,data.snapshot||{});
+      audit(req.user,'create',req.params.module,id);
+    });
+    create();
     res.status(201).json({ id, ...data });
   })));
 });
@@ -531,17 +540,22 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
     if (!current) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
     if (Number.isInteger(req.body?.expectedVersion) && req.body.expectedVersion !== current.version)
       return res.status(409).json({ error: 'این اطلاعات در دستگاه دیگری تغییر کرده است. برای جلوگیری از حذف تغییرات، صفحه را تازه‌سازی و اطلاعات جدید را دریافت کنید.' });
-    const result = db.prepare('UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module=? AND id=? AND version=?')
-      .run(JSON.stringify(data),req.user.id,req.params.module,req.params.id,current.version);
-    if (!result.changes) return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
-    audit(req.user,'update',req.params.module,req.params.id);
-    if(req.params.module==='app-state'){
-      const previousSnapshot=JSON.parse(current.data_json).snapshot||{};
-      const nextSnapshot=data.snapshot||{};
-      for(const event of collectWorkflowTransitions(previousSnapshot,nextSnapshot)){
-        audit(req.user,'workflow_transition',event.kind,event.id,`${event.number} | ${event.fromStatus||'ایجاد'} → ${event.toStatus} | ${event.note}`);
+    const save=db.transaction(()=>{
+      const result = db.prepare('UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module=? AND id=? AND version=?')
+        .run(JSON.stringify(data),req.user.id,req.params.module,req.params.id,current.version);
+      if(!result.changes)return false;
+      if(req.params.module==='app-state'){
+        syncWarehouseStore(db,data.snapshot||{});
+        const previousSnapshot=JSON.parse(current.data_json).snapshot||{};
+        const nextSnapshot=data.snapshot||{};
+        for(const event of collectWorkflowTransitions(previousSnapshot,nextSnapshot)){
+          audit(req.user,'workflow_transition',event.kind,event.id,`${event.number} | ${event.fromStatus||'ایجاد'} → ${event.toStatus} | ${event.note}`);
+        }
       }
-    }
+      audit(req.user,'update',req.params.module,req.params.id);
+      return true;
+    });
+    if(!save())return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
     res.json({ id:req.params.id, ...data, _version:current.version+1 });
   })))));
 });
@@ -671,6 +685,7 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
       }
       snapshot.savedAt=new Date().toISOString();
       stateData.snapshot=snapshot;
+      syncWarehouseStore(db,snapshot);
       const update=db.prepare("UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module='app-state' AND id='singleton' AND version=?")
         .run(JSON.stringify(stateData),req.user.id,stateRow.version);
       if(!update.changes)throw Object.assign(new Error('اطلاعات مرکزی هم‌زمان تغییر کرده است؛ عملیات ثبت نشد.'),{status:409});
