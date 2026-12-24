@@ -56,6 +56,7 @@ test('prevents duplicate document posting', () => {
   createStockTransaction(db,input,1);
   const retry = createStockTransaction(db,input,1);
   assert.equal(retry.duplicate,true);
+  assert.throws(()=>createStockTransaction(db,{...input,documentNo:'تغییر یافته'},1),{status:409});
   assert.equal(getStockBalances(db)[0].balance,2);
   db.close();
 });
