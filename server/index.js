@@ -94,6 +94,25 @@ const policy = {
 };
 policy.accountant.users = ['read'];
 
+function sameJson(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+function validateAppStateWrite(req,res,next){
+  if(req.params.module!=='app-state'||req.user.role!=='storekeeper')return next();
+  const incoming=req.body?.data?.snapshot;
+  if(!incoming||typeof incoming!=='object')return res.status(400).json({error:'ساختار اطلاعات انبار نامعتبر است.'});
+  const currentRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  if(!currentRow)return res.status(403).json({error:'ایجاد اطلاعات پایه سامانه فقط در اختیار مدیر معدن است.'});
+  const current=JSON.parse(currentRow.data_json).snapshot||{};
+  if(!sameJson(incoming.inventorySettings,current.inventorySettings))return res.status(403).json({error:'تغییر تنظیمات سامانه فقط در اختیار مدیر معدن است.'});
+  const oldReq=new Map((current.stockRequestState||[]).map(x=>[x.id,x]));
+  for(const item of incoming.stockRequestState||[]){
+    const old=oldReq.get(item.id);
+    if(old&&(!sameJson(item.status,old.status)||!sameJson(item.reviewNote,old.reviewNote)||!sameJson(item.history,old.history.filter(h=>h.user!=='مدیر معدن'))))
+      return res.status(403).json({error:'تأیید، رد و ثبت نظر مدیریتی درخواست‌ها فقط در اختیار مدیر معدن است.'});
+  }
+  for(const old of current.stockRequestState||[])if(!(incoming.stockRequestState||[]).some(x=>x.id===old.id))return res.status(403).json({error:'حذف درخواست‌های ثبت‌شده مجاز نیست.'});
+  next();
+}
+
 function audit(user, action, module, recordId = null, details = '') {
   db.prepare('INSERT INTO audit_logs(user_id,username,action,module,record_id,details) VALUES(?,?,?,?,?,?)')
     .run(user?.id ?? null, user?.username ?? 'system', action, module, recordId, String(details).slice(0, 1000));
@@ -226,7 +245,7 @@ app.post('/api/data/:module', auth, (req, res, next) => {
 });
 app.put('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
-  permit(req.params.module,'update')(req,res,() => {
+  permit(req.params.module,'update')(req,res,() => validateAppStateWrite(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const current = db.prepare('SELECT version FROM records WHERE module=? AND id=?').get(req.params.module,req.params.id);
@@ -238,7 +257,7 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
     if (!result.changes) return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
     audit(req.user,'update',req.params.module,req.params.id);
     res.json({ id:req.params.id, ...data, _version:current.version+1 });
-  });
+  }));
 });
 app.delete('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
