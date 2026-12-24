@@ -26,7 +26,7 @@ export const api = {
   updateUser: (id, data) => request('/users/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(data) }),
   list: module => request('/data/' + encodeURIComponent(module)),
   create: (module, id, data) => request('/data/' + encodeURIComponent(module), { method: 'POST', body: JSON.stringify({ id, data }) }),
-  update: (module, id, data) => request('/data/' + encodeURIComponent(module) + '/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ data }) }),
+  update: (module, id, data, expectedVersion) => request('/data/' + encodeURIComponent(module) + '/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ data, ...(Number.isInteger(expectedVersion) ? { expectedVersion } : {}) }) }),
   remove: (module, id) => request('/data/' + encodeURIComponent(module) + '/' + encodeURIComponent(id), { method: 'DELETE' }),
   audit: () => request('/audit')
 };
