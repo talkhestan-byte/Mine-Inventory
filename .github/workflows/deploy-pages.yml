@@ -29,7 +29,7 @@ jobs:
       - name: Run inventory ledger tests
         run: npm test
       - name: Validate server syntax
-        run: node --check server/index.js
+        run: for file in server/*.js; do node --check "$file"; done
       - name: Build dashboard
         run: npm run build
       - name: Upload Pages artifact
