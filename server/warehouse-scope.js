@@ -19,6 +19,9 @@ function projectRows(rows, predicate) {
 
 function mergeScopedRows(currentRows, incomingRows, predicate, label) {
   const current = Array.isArray(currentRows) ? currentRows : [];
+  if (currentRows !== undefined && !Array.isArray(incomingRows)) {
+    const error = new Error('ساختار فهرست ' + label + ' نامعتبر است.'); error.status = 400; throw error;
+  }
   const incoming = Array.isArray(incomingRows) ? incomingRows : [];
   const hidden = current.filter(row => !predicate(row));
   const visibleIds = new Set();
@@ -54,7 +57,8 @@ function projectMasterState(masterState, allowed) {
 
 function mergeMasterState(currentMaster, incomingMaster, allowed) {
   const current = clone(currentMaster || {});
-  const incoming = incomingMaster && typeof incomingMaster === 'object' ? incomingMaster : {};
+  if (!incomingMaster || typeof incomingMaster !== 'object') return current;
+  const incoming = incomingMaster;
   const oldItems = new Map((Array.isArray(current.items) ? current.items : []).map(item => [String(item.code), item]));
   const nextItems = Array.isArray(incoming.items) ? incoming.items : [];
   if (nextItems.length !== oldItems.size) {
@@ -128,7 +132,7 @@ export function mergeSnapshotForUser(currentSnapshot, incomingSnapshot, user, as
   }
   const current = clone(currentSnapshot || {});
   const incoming = clone(incomingSnapshot || {});
-  const merged = { ...current };
+  const merged = { ...current, schemaVersion: incoming.schemaVersion ?? current.schemaVersion, savedAt: incoming.savedAt ?? current.savedAt };
   merged.masterState = mergeMasterState(current.masterState, incoming.masterState, allowed);
   const oldDocs = current.inventoryDocState || {}, nextDocs = incoming.inventoryDocState || {};
   merged.inventoryDocState = { ...oldDocs };
@@ -138,8 +142,7 @@ export function mergeSnapshotForUser(currentSnapshot, incomingSnapshot, user, as
   merged.stockRequestState = mergeScopedRows(current.stockRequestState, incoming.stockRequestState, row => isWarehouseRow(row, allowed), 'درخواست‌های کالا');
   if (current.machineState || incoming.machineState) {
     merged.machineState = { ...current.machineState, ...incoming.machineState };
-    merged.machineState.machines = mergeScopedRows(current.machineState?.machines, incoming.machineState?.machines,
-      row => !rowWarehouse(row) || isWarehouseRow(row, allowed), 'ماشین‌آلات');
+    merged.machineState.machines = clone(current.machineState?.machines || []);
     merged.machineState.usage = mergeScopedRows(current.machineState?.usage, incoming.machineState?.usage,
       row => isWarehouseRow(row, allowed), 'مصرف ماشین‌آلات');
   }
@@ -160,9 +163,6 @@ export function mergeSnapshotForUser(currentSnapshot, incomingSnapshot, user, as
   }
   // Storekeepers may update operational records only; global settings and other master data stay server-owned.
   merged.inventorySettings = clone(current.inventorySettings || {});
-  for (const key of ['masterState']) {
-    // mergeMasterState intentionally preserves every master field except ledger-mirrored balances.
-    void key;
-  }
+  // mergeMasterState intentionally preserves every master field except ledger-mirrored balances.
   return merged;
 }
