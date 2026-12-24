@@ -156,23 +156,23 @@ export function mergeSnapshotForUser(currentSnapshot, incomingSnapshot, user, as
   }
   merged.stockRequestState = mergeScopedRows(current.stockRequestState, incoming.stockRequestState, row => isWarehouseRow(row, allowed), 'درخواست‌های کالا');
   if (current.machineState || incoming.machineState) {
-    merged.machineState = { ...current.machineState, ...incoming.machineState };
+    merged.machineState = { ...current.machineState };
     merged.machineState.machines = clone(current.machineState?.machines || []);
     merged.machineState.usage = mergeScopedRows(current.machineState?.usage, incoming.machineState?.usage,
       row => isWarehouseRow(row, allowed), 'مصرف ماشین‌آلات');
   }
   if (current.fuelOilState || incoming.fuelOilState) {
-    merged.fuelOilState = { ...current.fuelOilState, ...incoming.fuelOilState };
+    merged.fuelOilState = { ...current.fuelOilState };
     merged.fuelOilState.records = mergeScopedRows(current.fuelOilState?.records, incoming.fuelOilState?.records,
       row => isWarehouseRow(row, allowed), 'سوخت و روغن');
   }
   if (current.stocktakeState || incoming.stocktakeState) {
-    merged.stocktakeState = { ...current.stocktakeState, ...incoming.stocktakeState };
+    merged.stocktakeState = { ...current.stocktakeState };
     merged.stocktakeState.sessions = mergeScopedRows(current.stocktakeState?.sessions, incoming.stocktakeState?.sessions,
       row => isWarehouseRow(row, allowed), 'انبارگردانی');
   }
   if (current.transferState || incoming.transferState) {
-    merged.transferState = { ...current.transferState, ...incoming.transferState };
+    merged.transferState = { ...current.transferState };
     merged.transferState.records = mergeTransferRows(current.transferState?.records, incoming.transferState?.records, allowed);
   }
   // Storekeepers may update operational records only; global settings and other master data stay server-owned.
