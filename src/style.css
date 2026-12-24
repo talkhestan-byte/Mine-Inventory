@@ -85,3 +85,17 @@
  .header-meta .bell{display:grid!important;width:27px;height:42px;font-size:16px}
  .header-meta .bell i{font-size:8px;padding:2px 4px;right:0}
 }
+
+/* Refined high-contrast mine identity and accessible colored navigation */
+.sidebar{background:linear-gradient(180deg,#092b2b 0%,#103d36 55%,#082522 100%);border-left:1px solid #c99b38;box-shadow:inset 1px 0 rgba(255,255,255,.08)}
+.sidebar a{height:52px;gap:11px;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.075);transition:background .16s ease,color .16s ease,transform .16s ease}
+.sidebar a span{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.10);font-size:19px;line-height:1;filter:saturate(1.15)}
+.sidebar a:hover{background:rgba(231,190,83,.16);color:#ffe7a2}
+.sidebar a:hover span{background:rgba(231,190,83,.2);transform:translateX(-2px)}
+.sidebar a.selected{background:linear-gradient(100deg,#f0cf69,#c99b37);color:#18362e;font-weight:800;box-shadow:inset 4px 0 #fff0bd}
+.sidebar a.selected span{background:rgba(255,255,255,.38)}
+.brand img{width:100%;height:100%;object-fit:contain;object-position:center;image-rendering:auto}
+.topbar{grid-template-columns:minmax(0,1fr) minmax(430px,48%) minmax(0,1fr)!important}
+.brand{max-width:760px!important}
+@media(max-width:900px){.topbar{grid-template-columns:minmax(0,1fr) minmax(0,48%) minmax(0,1fr)!important}.brand{min-width:0!important}}
+@media(max-width:700px){.topbar{grid-template-columns:minmax(0,1fr) minmax(0,55%) minmax(0,1fr)!important}.brand{width:100%!important}}
