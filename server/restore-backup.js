@@ -54,6 +54,11 @@ try {
   if (movedCurrent) console.log('Previous database preserved at:', recovery);
 } catch (error) {
   if (fs.existsSync(temp)) fs.rmSync(temp, { force: true });
-  if (movedCurrent && fs.existsSync(recovery)) {\n    if (fs.existsSync(target)) fs.rmSync(target, { force: true });\n    fs.renameSync(recovery, target);\n    if (fs.existsSync(recovery + '-wal')) fs.renameSync(recovery + '-wal', target + '-wal');\n    if (fs.existsSync(recovery + '-shm')) fs.renameSync(recovery + '-shm', target + '-shm');\n  }
+  if (movedCurrent && fs.existsSync(recovery)) {
+    if (fs.existsSync(target)) fs.rmSync(target, { force: true });
+    fs.renameSync(recovery, target);
+    if (fs.existsSync(recovery + '-wal')) fs.renameSync(recovery + '-wal', target + '-wal');
+    if (fs.existsSync(recovery + '-shm')) fs.renameSync(recovery + '-shm', target + '-shm');
+  }
   throw error;
 }
