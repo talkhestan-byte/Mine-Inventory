@@ -344,7 +344,7 @@ function renderUserAdministration(view='users',editId=''){
  let body='';
  if(view==='user-new'||view==='user-edit'){
   const u=view==='user-edit'?user:null;
-  body='<section class="acc-panel"><h3>'+(u?'ویرایش مشخصات کاربر':'تعریف کاربر جدید')+'</h3><div class="acc-grid"><label class="acc-field">نام و نام خانوادگی<input id="acc-name" value="'+invEscape(u?.name||'')+'" placeholder="نام کامل"></label><label class="acc-field">نام کاربری<input id="acc-username" value="'+invEscape(u?.username||'')+'" placeholder="شناسه ورود"></label><label class="acc-field">شماره تماس<input id="acc-phone" value="'+invEscape(u?.phone||'')+'" placeholder="شماره تماس"></label><label class="acc-field">نقش کاربر<select id="acc-role">'+roleState.roles.map(r=>'<option value="'+r.id+'" '+(u?.roleId===r.id?'selected':'')+'>'+invEscape(r.name)+'</option>').join('')+'</select></label><label class="acc-field">وضعیت حساب<select id="acc-active"><option value="true" '+(u?.active!==false?'selected':'')+'>فعال</option><option value="false" '+(u?.active===false?'selected':'')+'>غیرفعال</option></select></label></div><div class="acc-note">رمز عبور در این مرحله در مرورگر ذخیره نمی‌شود. ایجاد حساب ورود، تعیین رمز و احراز هویت امن پس از اتصال به سرور مرکزی انجام می‌شود.</div><div class="acc-actions"><button class="acc-btn" data-acc-view="users">بازگشت</button><button class="acc-btn primary" data-acc-save-user="'+(u?u.id:'new')+'">ذخیره مشخصات کاربر</button></div></section>';
+  body='<section class="acc-panel"><h3>'+(u?'ویرایش مشخصات کاربر':'تعریف کاربر جدید')+'</h3><div class="acc-grid"><label class="acc-field">نام و نام خانوادگی<input id="acc-name" value="'+invEscape(u?.name||'')+'" placeholder="نام کامل"></label><label class="acc-field">نام کاربری<input id="acc-username" value="'+invEscape(u?.username||'')+'" placeholder="شناسه ورود"></label><label class="acc-field">شماره تماس<input id="acc-phone" value="'+invEscape(u?.phone||'')+'" placeholder="شماره تماس"></label><label class="acc-field">نقش کاربر<select id="acc-role">'+roleState.roles.map(r=>'<option value="'+r.id+'" '+(u?.roleId===r.id?'selected':'')+'>'+invEscape(r.name)+'</option>').join('')+'</select></label><label class="acc-field">وضعیت حساب<select id="acc-active"><option value="true" '+(u?.active!==false?'selected':'')+'>فعال</option><option value="false" '+(u?.active===false?'selected':'')+'>غیرفعال</option></select></label>'+(u?'':'<label class="acc-field">رمز اولیه (حداقل ۱۲ نویسه)<input id="acc-password" type="password" minlength="12" autocomplete="new-password" placeholder="رمز ورود اولیه" required></label>')+'</div><div class="acc-note">حساب کاربری در پایگاه داده مرکزی ساخته می‌شود؛ رمز عبور فقط به‌صورت هش‌شده ذخیره خواهد شد. کاربر باید پس از اولین ورود رمز خود را تغییر دهد.</div><div class="acc-actions"><button class="acc-btn" data-acc-view="users">بازگشت</button><button class="acc-btn primary" data-acc-save-user="'+(u?u.id:'new')+'">ذخیره مشخصات کاربر</button></div></section>';
  } else if(view==='role-edit'){
   const r=role||roleState.roles.find(x=>x.id==='manager');
   body='<section class="acc-panel"><h3>تعریف نقش و سطح دسترسی</h3><div class="acc-grid"><label class="acc-field">نام نقش<input id="acc-role-name" value="'+invEscape(r.name)+'" '+(['manager','storekeeper','accountant'].includes(r.id)?'readonly':'')+'></label><label class="acc-field acc-wide">شرح نقش<input id="acc-role-desc" value="'+invEscape(r.description||'')+'"></label></div><div class="acc-note">برای هر بخش، مجوز مشاهده، ثبت، ویرایش، تأیید نهایی و چاپ به‌صورت مستقل تعریف می‌شود. تغییرات ماتریس در همین نشست مرورگر ثبت می‌شوند؛ اعمال امنیتی واقعی مجوزها پس از اتصال سرور انجام می‌شود.</div><div class="acc-table-wrap"><table class="acc-matrix"><thead><tr><th>بخش</th>'+accessActions.map(a=>'<th>'+a[1]+'</th>').join('')+'</tr></thead><tbody>'+accessModules.map(m=>'<tr><td>'+m[1]+'</td>'+accessActions.map(a=>'<td><input type="checkbox" data-acc-permission="'+m[0]+'|'+a[0]+'" '+((r.permissions[m[0]]||[]).includes(a[0])?'checked':'')+'></td>').join('')+'</tr>').join('')+'</tbody></table></div><div class="acc-actions"><button class="acc-btn" data-acc-view="roles">بازگشت به نقش‌ها</button></div></section>';
@@ -357,23 +357,39 @@ function renderUserAdministration(view='users',editId=''){
  }
  mainContent.innerHTML='<div class="acc-wrap" data-role-id="'+(view==='role-edit'?(role?.id||'manager'):'')+'"><div class="acc-head"><div><h2>مدیریت کاربران و دسترسی‌ها</h2><p>تعریف حساب‌ها، نقش‌های سازمانی و کنترل عملیات</p></div></div><div class="acc-tabs"><button class="acc-tab '+(['users','user-new','user-edit'].includes(view)?'active':'')+'" data-acc-view="users">کاربران</button><button class="acc-tab '+(['roles','role-edit'].includes(view)?'active':'')+'" data-acc-view="roles">نقش‌ها و دسترسی‌ها</button><button class="acc-tab '+(view==='audit'?'active':'')+'" data-acc-view="audit">سوابق تغییرات</button></div><div class="acc-note">محدودیت فنی مهم: این بخش فعلاً رابط و تنظیمات موقت در حافظه همین مرورگر است؛ هنوز ورود امن، رمزنگاری رمزها، اعمال اجباری مجوزها و همگام‌سازی کاربران بین دستگاه‌ها فعال نیست. برای استفاده عملیاتی باید احراز هویت و پایگاه داده روی سرور ویندوز معدن پیاده‌سازی شود.</div>'+body+'</div>';
 }
-document.addEventListener('click',event=>{
+document.addEventListener('click',async event=>{
  const view=event.target.closest('[data-acc-view]');if(view){renderUserAdministration(view.dataset.accView);return;}
  const edit=event.target.closest('[data-acc-edit]');if(edit){renderUserAdministration('user-edit',edit.dataset.accEdit);return;}
  const role=event.target.closest('[data-acc-role]');if(role){renderUserAdministration('role-edit',role.dataset.accRole);return;}
  const permission=event.target.closest('[data-acc-permission]');if(permission){const [moduleKey,actionKey]=permission.dataset.accPermission.split('|');const roleId=document.querySelector('.acc-wrap')?.dataset.roleId;const activeRole=roleState.roles.find(x=>x.id===roleId);if(activeRole){const list=activeRole.permissions[moduleKey]||(activeRole.permissions[moduleKey]=[]);if(permission.checked&&!list.includes(actionKey))list.push(actionKey);if(!permission.checked)activeRole.permissions[moduleKey]=list.filter(x=>x!==actionKey);roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:'تغییر سطح دسترسی',user:'مدیر معدن',detail:activeRole.name+' — '+moduleKey+' / '+actionKey});}return;}
  const save=event.target.closest('[data-acc-save-user]');if(save){
+  if(!centralServerMode||!centralSession||centralSession.role!=='manager'){alert('فقط مدیر معدن در حالت اتصال به سرور می‌تواند کاربران را مدیریت کند.');return;}
   const name=document.querySelector('#acc-name')?.value.trim(),username=document.querySelector('#acc-username')?.value.trim();
+  const phone=document.querySelector('#acc-phone')?.value.trim()||'',roleId=document.querySelector('#acc-role')?.value,active=document.querySelector('#acc-active')?.value==='true';
   if(!name||!username){alert('نام کامل و نام کاربری الزامی است.');return;}
-  const id=save.dataset.accSaveUser==='new'?'usr-'+Date.now():save.dataset.accSaveUser;
-  if(roleState.users.some(x=>x.username===username&&x.id!==id)){alert('این نام کاربری قبلاً ثبت شده است.');return;}
-  const data={id,name,username,phone:document.querySelector('#acc-phone').value.trim(),roleId:document.querySelector('#acc-role').value,active:document.querySelector('#acc-active').value==='true'};
-  const i=roleState.users.findIndex(x=>x.id===id);if(i>=0)roleState.users[i]=data;else roleState.users.push(data);
-  roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:i>=0?'ویرایش کاربر':'تعریف کاربر',user:'مدیر معدن',detail:name+' ('+username+')'});
-  renderUserAdministration('users');return;
+  const editingId=save.dataset.accSaveUser==='new'?null:save.dataset.accSaveUser;
+  try {
+   if(editingId){
+    await api.updateUser(editingId,{fullName:name,phone,role:roleId,active});
+   } else {
+    const password=document.querySelector('#acc-password')?.value||'';
+    if(password.length<12){alert('رمز اولیه باید حداقل ۱۲ نویسه داشته باشد.');return;}
+    await api.createUser({fullName:name,username,phone,role:roleId,password});
+   }
+   await loadCentralUsers();
+   roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:editingId?'ویرایش کاربر':'تعریف کاربر',user:centralSession.fullName||centralSession.username,detail:name+' ('+username+')'});
+   renderUserAdministration('users');
+  } catch(error){alert(error.message);}
+  return;
  }
- const toggle=event.target.closest('[data-acc-toggle]');if(toggle){const u=roleState.users.find(x=>x.id===toggle.dataset.accToggle);if(u){u.active=!u.active;roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:u.active?'فعال‌سازی حساب':'غیرفعال‌سازی حساب',user:'مدیر سیستم',detail:u.username});renderUserAdministration('users');}}
-});
+ const toggle=event.target.closest('[data-acc-toggle]');if(toggle){
+  if(!centralServerMode||!centralSession||centralSession.role!=='manager'){alert('فقط مدیر معدن می‌تواند وضعیت کاربران را تغییر دهد.');return;}
+  const u=roleState.users.find(x=>x.id===toggle.dataset.accToggle);if(u){
+   try{await api.updateUser(u.id,{active:!u.active});await loadCentralUsers();roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:u.active?'غیرفعال‌سازی حساب':'فعال‌سازی حساب',user:centralSession.fullName||centralSession.username,detail:u.username});renderUserAdministration('users');}
+   catch(error){alert(error.message);}
+  }
+ }
+
 
 
 /* Central-server sign-in gate. GitHub Pages remains a non-operational visual preview. */
