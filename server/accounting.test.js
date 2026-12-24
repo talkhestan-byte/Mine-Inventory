@@ -115,3 +115,22 @@ test('invoiced purchase receipt creates one balanced draft payable journal',asyn
  assert.equal(db.prepare("SELECT COUNT(*) n FROM acc_journals WHERE source_module='purchase-invoice'").get().n,1);
  db.close();
 });
+
+test('repair invoice creates a balanced draft only when configured payment account matches',async()=>{
+ const {db,call}=setup();
+ db.exec(`
+ CREATE TABLE repair_orders(id TEXT PRIMARY KEY,number TEXT NOT NULL,workshop_name TEXT NOT NULL);
+ CREATE TABLE repair_receipts(id TEXT PRIMARY KEY,repair_id TEXT NOT NULL,receipt_no TEXT NOT NULL,repair_cost REAL NOT NULL,invoice_no TEXT NOT NULL,invoice_date TEXT NOT NULL,payment_method TEXT NOT NULL,payment_account TEXT NOT NULL);
+ INSERT INTO repair_orders VALUES('REP-1','RP-001','تعمیرگاه نمونه');
+ INSERT INTO repair_receipts VALUES('RREC-1','REP-1','RRC-001',85000,'INV-R1','۱۴۰۵/۰۱/۰۳','bank','بانک معدن');
+ INSERT INTO acc_cash_accounts(id,kind,title,account_number) VALUES('BANK-1','bank','بانک معدن','123456');
+ `);
+ await call('POST','/api/accounting/periods',{body:{id:'FY1405',title:'۱۴۰۵',startDate:'۱۴۰۵/۰۱/۰۱',endDate:'۱۴۰۵/۱۲/۲۹'}});
+ const created=await call('POST','/api/accounting/source-documents/repair-receipts/:id/draft',{params:{id:'RREC-1'}});
+ assert.equal(created.code,201);assert.equal(created.data.status,'draft');
+ const sums=db.prepare('SELECT SUM(debit) debit,SUM(credit) credit FROM acc_journal_lines WHERE journal_id=?').get(created.data.id);
+ assert.equal(sums.debit,85000);assert.equal(sums.credit,85000);
+ const duplicate=await call('POST','/api/accounting/source-documents/repair-receipts/:id/draft',{params:{id:'RREC-1'}});
+ assert.equal(duplicate.code,200);assert.equal(duplicate.data.id,created.data.id);
+ db.close();
+});
