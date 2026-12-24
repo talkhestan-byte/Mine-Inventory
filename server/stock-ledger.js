@@ -170,8 +170,9 @@ export function createStockTransaction(db, input, actorId) {
     const warehouse = String(line?.warehouse ?? '').trim();
     const direction = String(line?.direction ?? '').toUpperCase();
     const quantity = normalizeQuantity(line?.quantity);
-    const unitCost = line?.unitCost === null || line?.unitCost === undefined || line?.unitCost === ''
-      ? null : normalizeQuantity(line.unitCost);
+    const rawUnitCost = line?.unitCost === null || line?.unitCost === undefined ? '' : String(line.unitCost).trim();
+    const parsedUnitCost = rawUnitCost === '' ? null : normalizeQuantity(rawUnitCost);
+    const unitCost = parsedUnitCost === null || !Number.isFinite(parsedUnitCost) ? null : parsedUnitCost;
     if (!itemCode || itemCode.length > 100 || !itemName || itemName.length > 200 ||
         !unit || unit.length > 40 || !warehouse || warehouse.length > 150 ||
         !['IN','OUT'].includes(direction) || !Number.isFinite(quantity) || quantity <= 0 ||
