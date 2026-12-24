@@ -150,4 +150,57 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
       WHERE a.active=1 GROUP BY a.code,a.name,a.account_type ORDER BY a.code`).all(from,from,to,to);
     res.json(rows.map(r=>({...r,balance:r.debit-r.credit})));
   });
+
+  app.get('/api/accounting/reports/account-ledger',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const {accountCode='',from='',to=''}=req.query;
+    if(!accountCode||!db.prepare('SELECT code FROM acc_accounts WHERE code=?').get(String(accountCode)))return res.status(400).json({error:'کد حساب معتبر انتخاب کنید.'});
+    if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
+    const rows=db.prepare(`SELECT j.number,j.entry_date,j.description journal_description,l.line_no,l.description line_description,
+      l.party_id,p.name party_name,l.cash_account_id,c.title cash_title,l.debit,l.credit
+      FROM acc_journal_lines l JOIN acc_journals j ON j.id=l.journal_id
+      LEFT JOIN acc_parties p ON p.id=l.party_id LEFT JOIN acc_cash_accounts c ON c.id=l.cash_account_id
+      WHERE l.account_code=? AND j.status='posted' AND (?='' OR j.entry_date>=?) AND (?='' OR j.entry_date<=?)
+      ORDER BY j.entry_date,j.number,l.line_no`).all(accountCode,from,from,to,to);
+    let balance=0;res.json(rows.map(r=>{balance+=r.debit-r.credit;return {...r,runningBalance:balance};}));
+  });
+  app.get('/api/accounting/reports/party-ledger',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const {partyId='',from='',to=''}=req.query;
+    if(!partyId||!db.prepare('SELECT id FROM acc_parties WHERE id=?').get(String(partyId)))return res.status(400).json({error:'طرف‌حساب معتبر انتخاب کنید.'});
+    if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
+    const rows=db.prepare(`SELECT j.number,j.entry_date,j.description,l.account_code,a.name account_name,l.description line_description,l.debit,l.credit
+      FROM acc_journal_lines l JOIN acc_journals j ON j.id=l.journal_id JOIN acc_accounts a ON a.code=l.account_code
+      WHERE l.party_id=? AND j.status='posted' AND (?='' OR j.entry_date>=?) AND (?='' OR j.entry_date<=?)
+      ORDER BY j.entry_date,j.number,l.line_no`).all(partyId,from,from,to,to);
+    let balance=0;res.json(rows.map(r=>{balance+=r.debit-r.credit;return {...r,runningBalance:balance};}));
+  });
+  app.get('/api/accounting/reports/income-statement',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const {from='',to=''}=req.query;if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
+    const rows=db.prepare(`SELECT a.code,a.name,a.account_type,COALESCE(SUM(l.debit),0) debit,COALESCE(SUM(l.credit),0) credit
+      FROM acc_accounts a JOIN acc_journal_lines l ON l.account_code=a.code JOIN acc_journals j ON j.id=l.journal_id
+      WHERE a.account_type IN ('income','expense') AND j.status='posted' AND (?='' OR j.entry_date>=?) AND (?='' OR j.entry_date<=?)
+      GROUP BY a.code,a.name,a.account_type ORDER BY a.code`).all(from,from,to,to);
+    const income=rows.filter(x=>x.account_type==='income').reduce((n,x)=>n+x.credit-x.debit,0);
+    const expense=rows.filter(x=>x.account_type==='expense').reduce((n,x)=>n+x.debit-x.credit,0);
+    res.json({rows,income,expense,netIncome:income-expense});
+  });
+  app.get('/api/accounting/reports/balance-sheet',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const {to=''}=req.query;if(to&&!isValidJalaliDate(to))return res.status(400).json({error:'تاریخ شمسی نامعتبر است.'});
+    const rows=db.prepare(`SELECT a.code,a.name,a.account_type,COALESCE(SUM(l.debit),0) debit,COALESCE(SUM(l.credit),0) credit
+      FROM acc_accounts a LEFT JOIN acc_journal_lines l ON l.account_code=a.code LEFT JOIN acc_journals j ON j.id=l.journal_id AND j.status='posted' AND (?='' OR j.entry_date<=?)
+      WHERE a.account_type IN ('asset','liability','equity') AND a.active=1 GROUP BY a.code,a.name,a.account_type ORDER BY a.code`).all(to,to);
+    res.json(rows.map(x=>({...x,balance:x.account_type==='asset'?x.debit-x.credit:x.credit-x.debit})));
+  });
+  app.post('/api/accounting/periods/:id/close',auth,(req,res)=>{
+    if(req.user.role!=='manager')return res.status(403).json({error:'بستن دوره مالی فقط با تأیید مدیر معدن مجاز است.'});
+    const period=db.prepare('SELECT * FROM acc_fiscal_periods WHERE id=?').get(req.params.id);if(!period)return res.status(404).json({error:'دوره مالی پیدا نشد.'});
+    const drafts=db.prepare("SELECT COUNT(*) n FROM acc_journals WHERE fiscal_period_id=? AND status='draft'").get(period.id).n;
+    if(drafts)return res.status(409).json({error:'تا تعیین تکلیف اسناد پیش‌نویس، دوره مالی بسته نمی‌شود.'});
+    db.prepare("UPDATE acc_fiscal_periods SET status='closed' WHERE id=? AND status='open'").run(period.id);
+    audit(req.user,'close','accounting-periods',period.id,period.title);res.json({ok:true,status:'closed'});
+  });
+
 }
