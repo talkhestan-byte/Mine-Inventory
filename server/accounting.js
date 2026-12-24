@@ -1,0 +1,152 @@
+// Independent double-entry accounting ledger for the mine.
+// Amounts are integer Rials. Posted entries are immutable; corrections use reversals.
+export function initializeAccounting(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS acc_fiscal_periods(
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS acc_accounts(
+      code TEXT PRIMARY KEY, name TEXT NOT NULL, parent_code TEXT REFERENCES acc_accounts(code),
+      account_type TEXT NOT NULL CHECK(account_type IN ('asset','liability','equity','income','expense')),
+      normal_side TEXT NOT NULL CHECK(normal_side IN ('debit','credit')), active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS acc_parties(
+      id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('customer','supplier','both','employee','other')),
+      name TEXT NOT NULL, national_id TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+      opening_debit INTEGER NOT NULL DEFAULT 0, opening_credit INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS acc_cash_accounts(
+      id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('cash','bank')),
+      title TEXT NOT NULL, bank_name TEXT NOT NULL DEFAULT '', account_number TEXT NOT NULL DEFAULT '',
+      opening_balance INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS acc_journals(
+      id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, fiscal_period_id TEXT NOT NULL REFERENCES acc_fiscal_periods(id),
+      entry_date TEXT NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','posted','reversed')),
+      source_module TEXT NOT NULL DEFAULT 'manual', source_id TEXT NOT NULL DEFAULT '',
+      created_by INTEGER NOT NULL REFERENCES users(id), posted_by INTEGER REFERENCES users(id),
+      posted_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS acc_journal_lines(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, journal_id TEXT NOT NULL REFERENCES acc_journals(id),
+      line_no INTEGER NOT NULL, account_code TEXT NOT NULL REFERENCES acc_accounts(code),
+      party_id TEXT REFERENCES acc_parties(id), cash_account_id TEXT REFERENCES acc_cash_accounts(id),
+      description TEXT NOT NULL DEFAULT '', debit INTEGER NOT NULL DEFAULT 0 CHECK(debit>=0),
+      credit INTEGER NOT NULL DEFAULT 0 CHECK(credit>=0), UNIQUE(journal_id,line_no),
+      CHECK((debit>0 AND credit=0) OR (credit>0 AND debit=0))
+    );
+    CREATE INDEX IF NOT EXISTS idx_acc_journals_date ON acc_journals(entry_date,status);
+    CREATE INDEX IF NOT EXISTS idx_acc_lines_account ON acc_journal_lines(account_code,journal_id);
+  `);
+  const count=db.prepare('SELECT COUNT(*) n FROM acc_accounts').get().n;
+  if(!count){
+    const insert=db.prepare('INSERT INTO acc_accounts(code,name,parent_code,account_type,normal_side) VALUES(?,?,?,?,?)');
+    const rows=[
+      ['1','دارایی‌ها',null,'asset','debit'],['11','موجودی نقد و بانک','1','asset','debit'],['111','صندوق','11','asset','debit'],['112','بانک‌ها','11','asset','debit'],['12','حساب‌ها و اسناد دریافتنی','1','asset','debit'],['13','موجودی مواد و کالا','1','asset','debit'],['14','دارایی ثابت','1','asset','debit'],
+      ['2','بدهی‌ها',null,'liability','credit'],['21','حساب‌ها و اسناد پرداختنی','2','liability','credit'],['22','تسهیلات و وام‌ها','2','liability','credit'],
+      ['3','حقوق مالکانه',null,'equity','credit'],['31','سرمایه','3','equity','credit'],['32','سود و زیان انباشته','3','equity','credit'],
+      ['4','درآمدها',null,'income','credit'],['41','درآمد فروش محصولات معدنی','4','income','credit'],['42','سایر درآمدها','4','income','credit'],
+      ['5','هزینه‌ها',null,'expense','debit'],['51','هزینه خرید و تأمین','5','expense','debit'],['52','هزینه سوخت و انرژی','5','expense','debit'],['53','هزینه تعمیرات و نگهداری','5','expense','debit'],['54','هزینه حقوق و دستمزد','5','expense','debit'],['55','هزینه حمل و پیمانکاری','5','expense','debit'],['56','سایر هزینه‌های معدن','5','expense','debit']
+    ];
+    const tx=db.transaction(()=>rows.forEach(x=>insert.run(...x)));tx();
+  }
+}
+export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
+  const managerOrAccountant=(req,res)=>['manager','accountant'].includes(req.user.role)||res.status(403).json({error:'دسترسی حسابداری فقط برای مدیر و حسابدار مجاز است.'});
+  app.get('/api/accounting/bootstrap',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    res.json({
+      accounts:db.prepare('SELECT * FROM acc_accounts WHERE active=1 ORDER BY code').all(),
+      periods:db.prepare('SELECT * FROM acc_fiscal_periods ORDER BY start_date DESC').all(),
+      parties:db.prepare('SELECT * FROM acc_parties ORDER BY name').all(),
+      cashAccounts:db.prepare('SELECT * FROM acc_cash_accounts WHERE active=1 ORDER BY title').all()
+    });
+  });
+  app.post('/api/accounting/periods',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const {id,title,startDate,endDate}=req.body||{};
+    if(!id||!title||!isValidJalaliDate(startDate)||!isValidJalaliDate(endDate)||startDate>endDate)return res.status(400).json({error:'عنوان و بازه معتبر شمسی دوره مالی لازم است.'});
+    try{db.prepare('INSERT INTO acc_fiscal_periods(id,title,start_date,end_date) VALUES(?,?,?,?)').run(String(id),String(title).trim(),startDate,endDate);audit(req.user,'create','accounting-periods',id,title);res.status(201).json({id,title,startDate,endDate,status:'open'});}catch(e){res.status(409).json({error:'دوره مالی تکراری یا نامعتبر است.'});}
+  });
+  app.post('/api/accounting/parties',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const p=req.body||{};if(!p.name?.trim()||!['customer','supplier','both','employee','other'].includes(p.kind))return res.status(400).json({error:'نوع و نام طرف حساب الزامی است.'});
+    const id=String(p.id||crypto.randomUUID());const debit=Number(p.openingDebit||0),credit=Number(p.openingCredit||0);
+    if(!Number.isSafeInteger(debit)||!Number.isSafeInteger(credit)||debit<0||credit<0||debit&&credit)return res.status(400).json({error:'مانده افتتاحیه باید عدد صحیح ریالی و فقط در یک سمت باشد.'});
+    db.prepare('INSERT INTO acc_parties(id,kind,name,national_id,phone,opening_debit,opening_credit) VALUES(?,?,?,?,?,?,?)').run(id,p.kind,p.name.trim(),String(p.nationalId||''),String(p.phone||''),debit,credit);
+    audit(req.user,'create','accounting-parties',id,p.name);res.status(201).json({id,...p});
+  });
+  app.post('/api/accounting/cash-accounts',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const p=req.body||{};if(!p.title?.trim()||!['cash','bank'].includes(p.kind))return res.status(400).json({error:'نوع و عنوان صندوق/بانک الزامی است.'});
+    const balance=Number(p.openingBalance||0);if(!Number.isSafeInteger(balance))return res.status(400).json({error:'مانده افتتاحیه باید عدد صحیح ریالی باشد.'});
+    const id=String(p.id||crypto.randomUUID());db.prepare('INSERT INTO acc_cash_accounts(id,kind,title,bank_name,account_number,opening_balance) VALUES(?,?,?,?,?,?)').run(id,p.kind,p.title.trim(),String(p.bankName||''),String(p.accountNumber||''),balance);
+    audit(req.user,'create','accounting-cash-accounts',id,p.title);res.status(201).json({id,...p});
+  });
+  app.get('/api/accounting/journals',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const {from='',to='',status=''}=req.query;
+    if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'تاریخ‌ها باید شمسی و معتبر باشند.'});
+    const journals=db.prepare(`SELECT j.*,u.full_name creator,
+      (SELECT COALESCE(SUM(debit),0) FROM acc_journal_lines l WHERE l.journal_id=j.id) total_debit,
+      (SELECT COALESCE(SUM(credit),0) FROM acc_journal_lines l WHERE l.journal_id=j.id) total_credit
+      FROM acc_journals j JOIN users u ON u.id=j.created_by
+      WHERE (?='' OR j.entry_date>=?) AND (?='' OR j.entry_date<=?) AND (?='' OR j.status=?)
+      ORDER BY j.entry_date DESC,j.number DESC LIMIT 500`).all(from,from,to,to,status,status);
+    res.json(journals);
+  });
+  app.post('/api/accounting/journals',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const p=req.body||{},lines=Array.isArray(p.lines)?p.lines:[];
+    if(!p.number||!p.description?.trim()||!isValidJalaliDate(p.entryDate)||!p.fiscalPeriodId||lines.length<2)return res.status(400).json({error:'شماره، تاریخ، شرح، دوره مالی و حداقل دو ردیف سند الزامی است.'});
+    const period=db.prepare('SELECT * FROM acc_fiscal_periods WHERE id=? AND status=\'open\'').get(p.fiscalPeriodId);
+    if(!period||p.entryDate<period.start_date||p.entryDate>period.end_date)return res.status(400).json({error:'تاریخ سند خارج از دوره مالی باز انتخاب‌شده است.'});
+    let debit=0,credit=0;
+    for(const line of lines){
+      const account=db.prepare('SELECT code FROM acc_accounts WHERE code=? AND active=1').get(String(line.accountCode||''));
+      const d=Number(line.debit||0),c=Number(line.credit||0);
+      if(!account||!Number.isSafeInteger(d)||!Number.isSafeInteger(c)||d<0||c<0||(!d&&!c)||(d&&c))return res.status(400).json({error:'کد حساب یا مبلغ یکی از ردیف‌های سند نامعتبر است.'});
+      if(line.partyId&&!db.prepare('SELECT id FROM acc_parties WHERE id=?').get(String(line.partyId)))return res.status(400).json({error:'طرف حساب انتخاب‌شده وجود ندارد.'});
+      if(line.cashAccountId&&!db.prepare('SELECT id FROM acc_cash_accounts WHERE id=?').get(String(line.cashAccountId)))return res.status(400).json({error:'صندوق یا بانک انتخاب‌شده وجود ندارد.'});
+      debit+=d;credit+=c;
+    }
+    if(!Number.isSafeInteger(debit)||debit!==credit||debit===0)return res.status(400).json({error:'سند تراز نیست؛ جمع بدهکار و بستانکار باید برابر و غیرصفر باشد.'});
+    const id=String(p.id||crypto.randomUUID());
+    try{
+      const tx=db.transaction(()=>{
+        db.prepare('INSERT INTO acc_journals(id,number,fiscal_period_id,entry_date,description,source_module,source_id,created_by) VALUES(?,?,?,?,?,?,?,?)').run(id,String(p.number),p.fiscalPeriodId,p.entryDate,p.description.trim(),String(p.sourceModule||'manual'),String(p.sourceId||''),req.user.id);
+        const insert=db.prepare('INSERT INTO acc_journal_lines(journal_id,line_no,account_code,party_id,cash_account_id,description,debit,credit) VALUES(?,?,?,?,?,?,?,?)');
+        lines.forEach((l,i)=>insert.run(id,i+1,String(l.accountCode),l.partyId||null,l.cashAccountId||null,String(l.description||''),Number(l.debit||0),Number(l.credit||0)));
+      });tx();audit(req.user,'create','accounting-journals',id,p.number);res.status(201).json({id,number:p.number,status:'draft',totalDebit:debit,totalCredit:credit});
+    }catch(e){res.status(409).json({error:'شماره سند تکراری یا اطلاعات ارجاعی نامعتبر است.'});}
+  });
+  app.get('/api/accounting/journals/:id',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const journal=db.prepare('SELECT * FROM acc_journals WHERE id=?').get(req.params.id);if(!journal)return res.status(404).json({error:'سند پیدا نشد.'});
+    res.json({...journal,lines:db.prepare('SELECT * FROM acc_journal_lines WHERE journal_id=? ORDER BY line_no').all(journal.id)});
+  });
+  app.post('/api/accounting/journals/:id/post',auth,(req,res)=>{
+    if(req.user.role!=='manager')return res.status(403).json({error:'ثبت قطعی اسناد فقط با تأیید مدیر معدن مجاز است.'});
+    const result=db.transaction(()=>{
+      const j=db.prepare('SELECT * FROM acc_journals WHERE id=?').get(req.params.id);if(!j||j.status!=='draft')return {error:'فقط سند پیش‌نویس قابل ثبت قطعی است.'};
+      const sums=db.prepare('SELECT COALESCE(SUM(debit),0) debit,COALESCE(SUM(credit),0) credit,COUNT(*) n FROM acc_journal_lines WHERE journal_id=?').get(j.id);
+      if(sums.n<2||sums.debit!==sums.credit||!sums.debit)return {error:'سند تراز نیست و قابل ثبت قطعی نیست.'};
+      const period=db.prepare('SELECT status FROM acc_fiscal_periods WHERE id=?').get(j.fiscal_period_id);if(!period||period.status!=='open')return {error:'دوره مالی بسته است.'};
+      db.prepare("UPDATE acc_journals SET status='posted',posted_by=?,posted_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'").run(req.user.id,j.id);return {ok:true};
+    })();
+    if(result.error)return res.status(409).json({error:result.error});audit(req.user,'post','accounting-journals',req.params.id);res.json({ok:true,status:'posted'});
+  });
+  app.get('/api/accounting/reports/trial-balance',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const {from='',to=''}=req.query;if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
+    const rows=db.prepare(`SELECT a.code,a.name,a.account_type,
+      COALESCE(SUM(l.debit),0) debit,COALESCE(SUM(l.credit),0) credit
+      FROM acc_accounts a LEFT JOIN acc_journal_lines l ON l.account_code=a.code
+      LEFT JOIN acc_journals j ON j.id=l.journal_id AND j.status='posted' AND (?='' OR j.entry_date>=?) AND (?='' OR j.entry_date<=?)
+      WHERE a.active=1 GROUP BY a.code,a.name,a.account_type ORDER BY a.code`).all(from,from,to,to);
+    res.json(rows.map(r=>({...r,balance:r.debit-r.credit})));
+  });
+}
