@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, getStockValuation } from './stock-ledger.js';
+import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, getStockValuation, listStockMovements } from './stock-ledger.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 
 function setup() {
@@ -67,6 +67,22 @@ test('rejects direct snapshot stock edits that do not match the central ledger',
   assert.equal(validateSnapshotStockBalances({masterState:{items:[{code:'A',stockByStore:{'انبار مرکزی':7}}]}},ledger),true);
   assert.throws(()=>validateSnapshotStockBalances({masterState:{items:[{code:'A',stockByStore:{'انبار مرکزی':8}}]}},ledger),{status:409});
   assert.throws(()=>validateSnapshotStockBalances({masterState:{items:[]}},ledger),{status:409});
+});
+
+test('warehouse filters constrain balances, valuation and movements to assigned locations', () => {
+  const db=setup();
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'scope-a',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مجاز',direction:'IN',quantity:4,unitCost:10}
+  ]},1);
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'scope-b',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار غیرمجاز',direction:'IN',quantity:9,unitCost:20}
+  ]},1);
+  const scope={warehouses:['انبار مجاز']};
+  assert.deepEqual(getStockBalances(db,scope).map(x=>x.warehouse),['انبار مجاز']);
+  assert.deepEqual(getStockValuation(db,scope).map(x=>x.warehouse),['انبار مجاز']);
+  assert.deepEqual(listStockMovements(db,scope).map(x=>x.warehouse),['انبار مجاز']);
+  assert.equal(getStockBalances(db,{warehouses:[]}).length,0);
+  db.close();
 });
 
 test('moving-average valuation follows receipts, issues and inter-warehouse transfers', () => {
