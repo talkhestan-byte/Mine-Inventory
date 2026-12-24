@@ -194,6 +194,39 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
       WHERE a.account_type IN ('asset','liability','equity') AND a.active=1 GROUP BY a.code,a.name,a.account_type ORDER BY a.code`).all(to,to);
     res.json(rows.map(x=>({...x,balance:x.account_type==='asset'?x.debit-x.credit:x.credit-x.debit})));
   });
+  app.post('/api/accounting/opening-balances',auth,(req,res)=>{
+    if(req.user.role!=='manager')return res.status(403).json({error:'ثبت سند افتتاحیه فقط با تأیید مدیر معدن مجاز است.'});
+    const p=req.body||{},lines=Array.isArray(p.lines)?p.lines:[];
+    const entryDate=normalizeJalaliDate(p.entryDate);
+    if(!p.fiscalPeriodId||!isValidJalaliDate(entryDate)||lines.length<1)return res.status(400).json({error:'دوره مالی، تاریخ شمسی و حداقل یک مانده لازم است.'});
+    const period=db.prepare("SELECT * FROM acc_fiscal_periods WHERE id=? AND status='open'").get(p.fiscalPeriodId);
+    if(!period||entryDate<period.start_date||entryDate>period.end_date)return res.status(400).json({error:'تاریخ افتتاحیه خارج از دوره مالی باز است.'});
+    if(db.prepare("SELECT 1 FROM acc_journals WHERE fiscal_period_id=? AND source_module='opening-balance'").get(period.id))return res.status(409).json({error:'برای این دوره قبلاً سند افتتاحیه ثبت شده است.'});
+    let debit=0,credit=0;
+    const clean=[];
+    for(const l of lines){
+      const code=String(l.accountCode||''),d=Number(l.debit||0),cr=Number(l.credit||0);
+      const account=db.prepare("SELECT code,account_type FROM acc_accounts WHERE code=? AND active=1").get(code);
+      if(!account||!['asset','liability','equity'].includes(account.account_type)||!Number.isSafeInteger(d)||!Number.isSafeInteger(cr)||d<0||cr<0||(!d&&!cr)||(d&&cr))return res.status(400).json({error:'هر مانده باید حساب ترازنامه‌ای معتبر و مبلغ صحیح در یک سمت داشته باشد.'});
+      if(l.partyId&&!db.prepare('SELECT id FROM acc_parties WHERE id=?').get(String(l.partyId)))return res.status(400).json({error:'طرف‌حساب نامعتبر است.'});
+      if(l.cashAccountId&&!db.prepare('SELECT id FROM acc_cash_accounts WHERE id=?').get(String(l.cashAccountId)))return res.status(400).json({error:'صندوق یا بانک نامعتبر است.'});
+      debit+=d;credit+=cr;clean.push({accountCode:code,debit:d,credit:cr,partyId:l.partyId||null,cashAccountId:l.cashAccountId||null,description:String(l.description||'مانده اول دوره')});
+    }
+    if(!Number.isSafeInteger(debit)||!Number.isSafeInteger(credit)||debit+credit===0)return res.status(400).json({error:'جمع مانده‌های افتتاحیه معتبر نیست.'});
+    if(debit>credit)clean.push({accountCode:'32',debit:0,credit:debit-credit,description:'طرف مقابل سند افتتاحیه'});
+    if(credit>debit)clean.push({accountCode:'32',debit:credit-debit,credit:0,description:'طرف مقابل سند افتتاحیه'});
+    const id=randomUUID(),number='OPEN-'+period.id;
+    try{
+      db.transaction(()=>{
+        db.prepare("INSERT INTO acc_journals(id,number,fiscal_period_id,entry_date,description,source_module,source_id,created_by,status,posted_by,posted_at) VALUES(?,?,?,?,?,'opening-balance',?,?, 'posted',?,CURRENT_TIMESTAMP)")
+          .run(id,number,period.id,entryDate,'سند مانده‌های افتتاحیه دوره '+period.title,period.id,req.user.id,req.user.id);
+        const insert=db.prepare('INSERT INTO acc_journal_lines(journal_id,line_no,account_code,party_id,cash_account_id,description,debit,credit) VALUES(?,?,?,?,?,?,?,?)');
+        clean.forEach((l,i)=>insert.run(id,i+1,l.accountCode,l.partyId,l.cashAccountId,l.description,l.debit,l.credit));
+      })();
+    }catch(e){return res.status(409).json({error:'ثبت سند افتتاحیه انجام نشد؛ احتمالاً شماره سند تکراری یا ارجاع نامعتبر است.'});}
+    audit(req.user,'post','accounting-journals',id,number);
+    res.status(201).json({id,number,status:'posted',totalDebit:Math.max(debit,credit),totalCredit:Math.max(debit,credit)});
+  });
   app.post('/api/accounting/periods/:id/close',auth,(req,res)=>{
     if(req.user.role!=='manager')return res.status(403).json({error:'بستن دوره مالی فقط با تأیید مدیر معدن مجاز است.'});
     const period=db.prepare('SELECT * FROM acc_fiscal_periods WHERE id=?').get(req.params.id);if(!period)return res.status(404).json({error:'دوره مالی پیدا نشد.'});
