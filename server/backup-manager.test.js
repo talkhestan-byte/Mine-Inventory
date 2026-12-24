@@ -12,7 +12,7 @@ test('online SQLite backup is readable and listed', async () => {
   try {
     db.exec('CREATE TABLE sample(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO sample(value) VALUES("persisted");');
     const result = await createDatabaseBackup(db, temp);
-    assert.match(result.filename, /^mine-inventory-[0-9T-]+\.sqlite$/);
+    assert.match(result.filename, /^mine-inventory-[0-9TZ-]+\.sqlite$/);
     const backups = await listDatabaseBackups(temp);
     assert.equal(backups.length, 1);
     const copy = new Database(path.join(temp, result.filename), { readonly: true, fileMustExist: true });
