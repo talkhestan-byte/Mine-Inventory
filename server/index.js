@@ -159,6 +159,28 @@ function validateStockDocumentWrite(req,res,next){
     for(const doc of Array.isArray(nextRows)?nextRows:[]){
       const old=previous.get(String(doc.id));
       if(old&&String(old.no||'')!==String(doc.no||''))return res.status(409).json({error:'شماره سند پس از ثبت قابل تغییر نیست.'});
+      if(old&&old.status!==doc.status){
+        const transitions={
+          receipt:{'پیش‌نویس':'storekeeper','در انتظار تأیید':'manager'},
+          issue:{'پیش‌نویس':'storekeeper','در انتظار تأیید':'manager','آماده تحویل':'storekeeper','تحویل‌شده':'storekeeper'},
+          transfer:{pending:'manager',approved:'storekeeper',dispatched:'storekeeper'},
+          request:{'در انتظار بررسی':'manager'}
+        };
+        const requiredRole=transitions[type]?.[old.status];
+        if(!requiredRole||req.user.role!==requiredRole&&!(requiredRole==='storekeeper'&&req.user.role==='manager'))
+          return res.status(403).json({error:'تغییر وضعیت این سند برای نقش کاربری شما مجاز نیست.'});
+        const oldHistory=Array.isArray(old.history)?old.history:[];
+        const newHistory=Array.isArray(doc.history)?doc.history:[];
+        const actor=req.user.fullName||req.user.username;
+        const priorActor=oldHistory.at(-1)?.user||'';
+        const author=oldHistory[0]?.user||'';
+        if(!newHistory.length||![actor,req.user.username,'انباردار'].includes(newHistory.at(-1)?.user))
+          return res.status(403).json({error:'تغییر وضعیت باید با هویت کاربر واردشده در تاریخچه سند ثبت شود.'});
+        if(['تأیید شده','آماده تحویل','approved','تأیید شده'].includes(doc.status)&&author===actor)
+          return res.status(403).json({error:'ثبت‌کننده سند مجاز به تأیید همان سند نیست.'});
+        if(['تحویل‌شده','دریافت تأیید شد','dispatched','completed'].includes(doc.status)&&priorActor===actor)
+          return res.status(403).json({error:'تحویل‌دهنده و تأییدکننده/مرحله قبلی سند باید دو کاربر متفاوت باشند.'});
+      }
       if(!old){
         const issued=db.prepare('SELECT type FROM issued_document_numbers WHERE number=?').get(String(doc.no||''));
         if(!issued||issued.type!==type)return res.status(409).json({error:'شماره سند باید از شماره‌گذار یکتای سرور دریافت شود.'});
