@@ -34,6 +34,7 @@ export const api = {
   stockMovements: filters => request('/stock-ledger/movements' + (filters ? '?' + new URLSearchParams(filters) : '')),
   postStockTransaction: data => request('/stock-ledger/transactions', { method:'POST', body:JSON.stringify(data) }),
   uploadAttachment: file => fetch(API_BASE + '/attachments', {method:'POST',credentials:'same-origin',headers:{'Content-Type':file.type},body:file}).then(async response=>{const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'بارگذاری پیوست ناموفق بود.');return data;}),
+  workflowEvents: () => request('/workflow/events?limit=500'),
   backups: () => request('/backups'),
   createBackup: () => request('/backups', {method:'POST',body:'{}'}),
   downloadBackup: filename => { window.location.href = API_BASE + '/backups/' + encodeURIComponent(filename); },
