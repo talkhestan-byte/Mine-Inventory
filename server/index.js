@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements } from './stock-ledger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -64,6 +65,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
 `);
 
+initializeStockLedger(db);
+
 const recordColumns = db.prepare("PRAGMA table_info(records)").all().map(column => column.name);
 if (!recordColumns.includes('version')) db.exec('ALTER TABLE records ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
 
@@ -74,6 +77,9 @@ if (userCount === 0) {
     .run(process.env.BOOTSTRAP_ADMIN_USERNAME, 'مدیر معدن', hash);
   console.log('Initial manager account created. Change its password after first login.');
 }
+
+const legacyLedgerMigration = migrateSnapshotOpeningBalances(db);
+if (legacyLedgerMigration.migrated) console.log('Legacy opening balances imported into stock ledger:', legacyLedgerMigration.lines);
 
 const app = express();
 app.disable('x-powered-by');
@@ -281,6 +287,28 @@ app.delete('/api/data/:module/:id', auth, (req, res, next) => {
     res.json({ ok:true });
   });
 });
+
+app.get('/api/stock-ledger/balances', auth, (req,res) => {
+  if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده دفتر موجودی ندارید.'});
+  res.json(getStockBalances(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse }));
+});
+app.get('/api/stock-ledger/movements', auth, (req,res) => {
+  if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده گردش موجودی ندارید.'});
+  res.json(listStockMovements(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse, from:req.query.from, to:req.query.to, limit:req.query.limit }));
+});
+app.post('/api/stock-ledger/transactions', auth, (req,res) => {
+  if (!['manager','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'ثبت گردش موجودی فقط در اختیار مدیر معدن و انباردار است.'});
+  try {
+    const result = createStockTransaction(db, req.body, req.user.id);
+    audit(req.user,'post_stock_transaction','stock-ledger',result.id, result.sourceType + ':' + result.sourceId);
+    res.status(201).json(result);
+  } catch(error) {
+    if (error.status) return res.status(error.status).json({error:error.message});
+    if (String(error.code || '').includes('CONSTRAINT')) return res.status(409).json({error:'سند گردش موجودی تکراری یا نامعتبر است.'});
+    throw error;
+  }
+});
+
 app.get('/api/audit', auth, permit('settings','read'), (req,res) => {
   const rows = db.prepare('SELECT username,action,module,record_id,details,created_at FROM audit_logs ORDER BY id DESC LIMIT 500').all();
   res.json(rows);
