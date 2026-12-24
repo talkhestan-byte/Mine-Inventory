@@ -8,7 +8,7 @@ export function normalizeRolePermissions(role, value) {
   if (role === 'manager') return Object.fromEntries(permissionModules.map(module => [module, permissionActions]));
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   return Object.fromEntries(permissionModules.map(module => {
-    const allowed = Array.isArray(source[module]) ? source[module] : [];
+    const allowed = Array.isArray(source[module]) ? source[module] : (defaultRolePermissions[role]?.[module] || []);
     const safe = [...new Set(allowed.filter(action => permissionActions.includes(action)))].filter(action => !(role === 'accountant' && action !== 'read'));
     if (module === 'app-state') return [module, role === 'accountant' ? ['read'] : ['read','update']];
     return [module, safe];
