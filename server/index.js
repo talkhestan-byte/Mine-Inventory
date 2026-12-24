@@ -296,7 +296,7 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
     if (!result.changes) return res.status(409).json({ error: 'هم‌زمان اطلاعات تغییر کرده است؛ صفحه را تازه‌سازی کنید.' });
     audit(req.user,'update',req.params.module,req.params.id);
     res.json({ id:req.params.id, ...data, _version:current.version+1 });
-  })));
+  }))));
 });
 app.delete('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
