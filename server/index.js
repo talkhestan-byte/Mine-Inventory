@@ -14,6 +14,7 @@ import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTrans
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 import { validateStockDocumentTransitions } from './stock-document-guard.js';
 import { collectWorkflowTransitions } from './workflow-audit.js';
+import { defaultRolePermissions, normalizeRolePermissions } from './role-policy.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -111,22 +112,6 @@ const policy = {
 policy.accountant.users = ['read'];
 policy.storekeeper.users = ['read'];
 
-const permissionModules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings','app-state'];
-const permissionActions = ['read','create','update','delete','approve'];
-const defaultRolePermissions = {
-  accountant: Object.fromEntries(permissionModules.map(module => [module, ['dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','app-state'].includes(module) ? ['read'] : []])),
-  storekeeper: Object.fromEntries(permissionModules.map(module => [module, module === 'app-state' ? ['read','update'] : ['settings','users'].includes(module) ? ['read'] : ['read','create','update','approve']]))
-};
-function normalizeRolePermissions(role, value) {
-  if (role === 'manager') return Object.fromEntries(permissionModules.map(module => [module, permissionActions]));
-  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  return Object.fromEntries(permissionModules.map(module => {
-    const allowed = Array.isArray(source[module]) ? source[module] : [];
-    const safe = [...new Set(allowed.filter(action => permissionActions.includes(action)))].filter(action => !(role === 'accountant' && action !== 'read'));
-    if (module === 'app-state') return [module, role === 'accountant' ? ['read'] : ['read','update']];
-    return [module, safe];
-  }));
-}
 for (const role of ['accountant','storekeeper']) {
   const saved = db.prepare('SELECT permissions_json FROM role_permissions WHERE role=?').get(role);
   const permissions = normalizeRolePermissions(role, saved ? JSON.parse(saved.permissions_json) : defaultRolePermissions[role]);
