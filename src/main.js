@@ -215,7 +215,7 @@ document.addEventListener('click',event=>{
  const view=event.target.closest('[data-mach-view]');if(view){event.preventDefault();renderMachineFleet(view.dataset.machView);}
  const save=event.target.closest('[data-mach-save]');if(save){const code=document.querySelector('#mach-code').value.trim(),name=document.querySelector('#mach-name').value.trim();if(!code||!name){alert('کد و نام ماشین را وارد کنید.');return;}if(machineState.machines.some(m=>m.code===code)){alert('این کد ماشین قبلاً ثبت شده است.');return;}machineState.machines.push({id:'m-'+Date.now(),code,name,type:document.querySelector('#mach-type').value,maker:document.querySelector('#mach-maker').value,model:document.querySelector('#mach-model').value,serial:document.querySelector('#mach-serial').value,location:document.querySelector('#mach-location').value,person:document.querySelector('#mach-person').value,status:document.querySelector('#mach-status').value,start:document.querySelector('#mach-start').value,engine:document.querySelector('#mach-engine').value,meter:document.querySelector('#mach-meter').value,desc:document.querySelector('#mach-desc').value});renderMachineFleet('list');}
  const detail=event.target.closest('[data-mach-detail]');if(detail){window.__activeMachine=detail.dataset.machDetail;renderMachineFleet('detail');}
- const usage=event.target.closest('[data-mach-usage-save]');if(usage){const machine=machineState.machines.find(m=>m.id===document.querySelector('#use-machine').value),item=masterState.items.find(x=>x.code===document.querySelector('#use-item').value),store=document.querySelector('#use-store').value,qty=Number(document.querySelector('#use-qty').value),date=document.querySelector('#use-date').value.trim();if(!machine||!item||!store||!date||!Number.isFinite(qty)||qty<=0){alert('ماشین، کالا، انبار، تاریخ و مقدار معتبر را وارد کنید.');return;}item.stockByStore=item.stockByStore||{};const current=Number(item.stockByStore[store]||0);if(qty>current){alert('موجودی ثبت‌شده در این نشست کافی نیست. موجودی قابل برداشت: '+current);return;}item.stockByStore[store]=current-qty;machineState.usage.push({id:'u-'+Date.now(),machineId:machine.id,itemCode:item.code,itemName:item.name,unit:item.unit,store,qty,date,meter:document.querySelector('#use-meter').value,reason:document.querySelector('#use-reason').value});renderMachineFleet('detail');}
+ const usage=event.target.closest('[data-mach-usage-save]');if(usage){(async()=>{const machine=machineState.machines.find(m=>m.id===document.querySelector('#use-machine').value),item=masterState.items.find(x=>x.code===document.querySelector('#use-item').value),store=document.querySelector('#use-store').value,qty=Number(document.querySelector('#use-qty').value),date=document.querySelector('#use-date').value.trim();if(!machine||!item||!store||!date||!Number.isFinite(qty)||qty<=0){alert('ماشین، کالا، انبار، تاریخ و مقدار معتبر را وارد کنید.');return;}const record={id:'u-'+Date.now(),machineId:machine.id,itemCode:item.code,itemName:item.name,unit:item.unit,store,qty,date,meter:document.querySelector('#use-meter').value,reason:document.querySelector('#use-reason').value};if(centralServerMode){try{const lines=[{itemCode:item.code,itemName:item.name,unit:item.unit,warehouse:store,direction:'OUT',quantity:qty,note:'مصرف قطعه ماشین '+machine.name+'؛ '+record.reason}];await api.postStockTransaction({sourceType:'machine_usage',sourceId:record.id,documentNo:record.id,date,note:record.reason,lines});await applyLedgerBalances(lines);}catch(error){alert(error.message);return;}}else{item.stockByStore=item.stockByStore||{};const current=Number(item.stockByStore[store]||0);if(qty>current){alert('موجودی ثبت‌شده در این نشست کافی نیست. موجودی قابل برداشت: '+current);return;}item.stockByStore[store]=current-qty;}machineState.usage.push(record);if(centralServerMode)await persistCentralSnapshot();renderMachineFleet('detail');})().catch(error=>alert('ثبت مصرف قطعه انجام نشد: '+error.message));}
 });
 
 
@@ -240,20 +240,19 @@ function renderFuelOil(view='overview'){
 }
 document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-fuel-view]');if(tab){event.preventDefault();renderFuelOil(tab.dataset.fuelView);}
- const save=event.target.closest('[data-fuel-save]');if(save){
+ const save=event.target.closest('[data-fuel-save]');if(save){(async()=>{
   const machine=machineState.machines.find(m=>m.id===document.querySelector('#fuel-machine')?.value&&m.status==='فعال');
   const item=masterState.items.find(x=>x.code===document.querySelector('#fuel-item')?.value);
   const store=document.querySelector('#fuel-store')?.value,qty=Number(document.querySelector('#fuel-qty')?.value),date=document.querySelector('#fuel-date')?.value.trim();
   if(!machine){alert('ابتدا یک ماشین با وضعیت فعال در بخش ماشین‌آلات تعریف و انتخاب کنید.');return;}
   if(!item){alert('ابتدا کالای سوخت یا روانکار را در بخش کالاها تعریف کنید.');return;}
   if(!store||!date||!Number.isFinite(qty)||qty<=0){alert('انبار، تاریخ شمسی و مقدار معتبر را وارد کنید.');return;}
-  item.stockByStore=item.stockByStore||{};const current=Number(item.stockByStore[store]||0);
-  if(qty>current){alert('موجودی این کالا در انبار انتخاب‌شده کافی نیست. موجودی قابل تحویل: '+current);return;}
   const record={id:'fo-'+Date.now(),machineId:machine.id,machineName:machine.name,itemCode:item.code,itemName:item.name,unit:item.unit,store,qty,date,kind:document.querySelector('#fuel-kind').value,meter:document.querySelector('#fuel-meter').value,giver:document.querySelector('#fuel-giver').value.trim(),receiver:document.querySelector('#fuel-receiver').value.trim(),note:document.querySelector('#fuel-note').value.trim()};
-  item.stockByStore[store]=current-qty;fuelOilState.records.push(record);
-  machineState.usage.push({id:record.id,machineId:machine.id,itemCode:item.code,itemName:item.name,unit:item.unit,store,qty,date,meter:record.meter,reason:'تحویل '+record.kind+' — '+(record.note||'') ,usageType:'fuel-oil'});
-  renderFuelOil('history');
- }
+  if(centralServerMode){try{const lines=[{itemCode:item.code,itemName:item.name,unit:item.unit,warehouse:store,direction:'OUT',quantity:qty,note:'تحویل '+record.kind+' به '+machine.name}];await api.postStockTransaction({sourceType:'fuel_usage',sourceId:record.id,documentNo:record.id,date,note:record.note,lines});await applyLedgerBalances(lines);}catch(error){alert(error.message);return;}}
+  else{item.stockByStore=item.stockByStore||{};const current=Number(item.stockByStore[store]||0);if(qty>current){alert('موجودی این کالا در انبار انتخاب‌شده کافی نیست. موجودی قابل تحویل: '+current);return;}item.stockByStore[store]=current-qty;}
+  fuelOilState.records.push(record);machineState.usage.push({id:record.id,machineId:machine.id,itemCode:item.code,itemName:item.name,unit:item.unit,store,qty,date,meter:record.meter,reason:'تحویل '+record.kind+' — '+(record.note||''),usageType:'fuel-oil'});
+  if(centralServerMode)await persistCentralSnapshot();renderFuelOil('history');
+ })().catch(error=>alert('ثبت تحویل سوخت یا روغن انجام نشد: '+error.message));}
 });
 
 
