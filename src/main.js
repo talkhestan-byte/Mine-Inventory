@@ -407,7 +407,7 @@ function renderUserAdministration(view='users',editId=''){
   body='<section class="acc-panel"><h3>'+(u?'ویرایش مشخصات کاربر':'تعریف کاربر جدید')+'</h3><div class="acc-grid"><label class="acc-field">نام و نام خانوادگی<input id="acc-name" value="'+invEscape(u?.name||'')+'" placeholder="نام کامل"></label><label class="acc-field">نام کاربری<input id="acc-username" value="'+invEscape(u?.username||'')+'" placeholder="شناسه ورود"></label><label class="acc-field">شماره تماس<input id="acc-phone" value="'+invEscape(u?.phone||'')+'" placeholder="شماره تماس"></label><label class="acc-field">نقش کاربر<select id="acc-role">'+roleState.roles.map(r=>'<option value="'+r.id+'" '+(u?.roleId===r.id?'selected':'')+'>'+invEscape(r.name)+'</option>').join('')+'</select></label><label class="acc-field">وضعیت حساب<select id="acc-active"><option value="true" '+(u?.active!==false?'selected':'')+'>فعال</option><option value="false" '+(u?.active===false?'selected':'')+'>غیرفعال</option></select></label>'+(u?'':'<label class="acc-field">رمز اولیه (حداقل ۱۲ نویسه)<input id="acc-password" type="password" minlength="12" autocomplete="new-password" placeholder="رمز ورود اولیه" required></label>')+'</div><div class="acc-note">حساب کاربری در پایگاه داده مرکزی ساخته می‌شود؛ رمز عبور فقط به‌صورت هش‌شده ذخیره خواهد شد. کاربر باید پس از اولین ورود رمز خود را تغییر دهد.</div><div class="acc-actions"><button class="acc-btn" data-acc-view="users">بازگشت</button><button class="acc-btn primary" data-acc-save-user="'+(u?u.id:'new')+'">ذخیره مشخصات کاربر</button></div></section>';
  } else if(view==='role-edit'){
   const r=role||roleState.roles.find(x=>x.id==='manager');
-  body='<section class="acc-panel"><h3>تعریف نقش و سطح دسترسی</h3><div class="acc-grid"><label class="acc-field">نام نقش<input id="acc-role-name" value="'+invEscape(r.name)+'" '+(['manager','storekeeper','accountant'].includes(r.id)?'readonly':'')+'></label><label class="acc-field acc-wide">شرح نقش<input id="acc-role-desc" value="'+invEscape(r.description||'')+'"></label></div><div class="acc-note">برای هر بخش، مجوز مشاهده، ثبت، ویرایش، تأیید نهایی و چاپ به‌صورت مستقل تعریف می‌شود. تغییرات ماتریس در همین نشست مرورگر ثبت می‌شوند؛ اعمال امنیتی واقعی مجوزها پس از اتصال سرور انجام می‌شود.</div><div class="acc-table-wrap"><table class="acc-matrix"><thead><tr><th>بخش</th>'+accessActions.map(a=>'<th>'+a[1]+'</th>').join('')+'</tr></thead><tbody>'+accessModules.map(m=>'<tr><td>'+m[1]+'</td>'+accessActions.map(a=>'<td><input type="checkbox" data-acc-permission="'+m[0]+'|'+a[0]+'" '+((r.permissions[m[0]]||[]).includes(a[0])?'checked':'')+'></td>').join('')+'</tr>').join('')+'</tbody></table></div><div class="acc-actions"><button class="acc-btn" data-acc-view="roles">بازگشت به نقش‌ها</button></div></section>';
+  body='<section class="acc-panel"><h3>تعریف نقش و سطح دسترسی</h3><div class="acc-grid"><label class="acc-field">نام نقش<input id="acc-role-name" value="'+invEscape(r.name)+'" '+(['manager','storekeeper','accountant'].includes(r.id)?'readonly':'')+'></label><label class="acc-field acc-wide">شرح نقش<input id="acc-role-desc" value="'+invEscape(r.description||'')+'"></label></div><div class="acc-note">برای هر بخش، مجوز مشاهده، ثبت، ویرایش، تأیید نهایی و چاپ به‌صورت مستقل تعریف می‌شود. مجوزهای نقش حسابدار و انباردار پس از ذخیره در پایگاه داده سرور ثبت و در تمام درخواست‌های API اعمال می‌شوند. نقش مدیر همواره دسترسی کامل دارد.</div><div class="acc-table-wrap"><table class="acc-matrix"><thead><tr><th>بخش</th>'+accessActions.map(a=>'<th>'+a[1]+'</th>').join('')+'</tr></thead><tbody>'+accessModules.map(m=>'<tr><td>'+m[1]+'</td>'+accessActions.map(a=>'<td><input type="checkbox" data-acc-permission="'+m[0]+'|'+a[0]+'" '+((r.permissions[m[0]]||[]).includes(a[0])?'checked':'')+'></td>').join('')+'</tr>').join('')+'</tbody></table></div><div class="acc-actions"><button class="acc-btn" data-acc-view="roles">بازگشت به نقش‌ها</button><button class="acc-btn primary" data-acc-save-permissions>ذخیره و اعمال مجوزها در سرور</button></div></section>';
  } else if(view==='audit'){
   body='<section class="acc-panel"><h3>سوابق تغییرات کاربران</h3><div class="acc-table-wrap"><table class="acc-table"><thead><tr><th>زمان ثبت</th><th>عملیات</th><th>کاربر</th><th>شرح</th></tr></thead><tbody>'+(roleState.audit.length?roleState.audit.slice().reverse().map(x=>'<tr><td>'+invEscape(x.time)+'</td><td>'+invEscape(x.action)+'</td><td>'+invEscape(x.user)+'</td><td>'+invEscape(x.detail)+'</td></tr>').join(''):'<tr><td colspan="4" style="text-align:center">هنوز رویدادی ثبت نشده است.</td></tr>')+'</tbody></table></div></section>';
  } else if(view==='roles'){
@@ -422,6 +422,22 @@ document.addEventListener('click',async event=>{
  const edit=event.target.closest('[data-acc-edit]');if(edit){renderUserAdministration('user-edit',edit.dataset.accEdit);return;}
  const role=event.target.closest('[data-acc-role]');if(role){renderUserAdministration('role-edit',role.dataset.accRole);return;}
  const permission=event.target.closest('[data-acc-permission]');if(permission){const [moduleKey,actionKey]=permission.dataset.accPermission.split('|');const roleId=document.querySelector('.acc-wrap')?.dataset.roleId;const activeRole=roleState.roles.find(x=>x.id===roleId);if(activeRole){const list=activeRole.permissions[moduleKey]||(activeRole.permissions[moduleKey]=[]);if(permission.checked&&!list.includes(actionKey))list.push(actionKey);if(!permission.checked)activeRole.permissions[moduleKey]=list.filter(x=>x!==actionKey);roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:'تغییر سطح دسترسی',user:'مدیر معدن',detail:activeRole.name+' — '+moduleKey+' / '+actionKey});}return;}
+ const savePermissions=event.target.closest('[data-acc-save-permissions]');if(savePermissions){
+  if(!centralServerMode||!centralSession||centralSession.role!=='manager'){alert('فقط مدیر معدن در اتصال به سرور می‌تواند مجوزها را ذخیره کند.');return;}
+  const roleId=document.querySelector('.acc-wrap')?.dataset.roleId;
+  if(!['accountant','storekeeper'].includes(roleId)){alert('مجوزهای مدیر معدن قابل محدودسازی نیست.');return;}
+  const moduleMap={dashboard:'dashboard',items:'items',stores:'warehouses',receipt:'receipts',issue:'issues',transfer:'transfers',requests:'requisitions',machines:'machines',fuel:'fuel-oil',stocktake:'stocktake',reports:'reports',users:'users',settings:'settings'};
+  const actionMap={view:'read',create:'create',edit:'update',approve:'approve',print:'read'};
+  const permissions={};
+  accessModules.forEach(([key])=>{permissions[moduleMap[key]]=accessActions.filter(([action])=>document.querySelector('[data-acc-permission="'+key+'|'+action+'"]')?.checked).map(([action])=>actionMap[action]).filter(Boolean);});
+  try {
+   const current=await api.permissions();const roles={...(current.roles||{})};roles[roleId]=permissions;
+   await api.savePermissions(roles);
+   roleState.audit.push({time:new Date().toLocaleString('fa-IR'),action:'ذخیره مجوزهای واقعی',user:centralSession.fullName||centralSession.username,detail:roleId});
+   alert('مجوزها در سرور ذخیره و بلافاصله اعمال شدند.');
+  } catch(error){alert(error.message);}
+  return;
+ }
  const save=event.target.closest('[data-acc-save-user]');if(save){
   if(!centralServerMode||!centralSession||centralSession.role!=='manager'){alert('فقط مدیر معدن در حالت اتصال به سرور می‌تواند کاربران را مدیریت کند.');return;}
   const name=document.querySelector('#acc-name')?.value.trim(),username=document.querySelector('#acc-username')?.value.trim();
@@ -483,7 +499,7 @@ function showCentralLogin(message='') {
     try {
       const result=await api.login(layer.querySelector('#central-username').value.trim(),layer.querySelector('#central-password').value);
       centralSession=result.user;centralPermissions=result.permissions||{};
-      await loadCentralUsers();await loadCentralSnapshot();
+      await loadCentralUsers();await loadCentralPermissions();await loadCentralSnapshot();
       layer.remove();showCentralSession();
       if(result.user.mustChangePassword) showPasswordChange(true);
     } catch(error) {
@@ -511,6 +527,22 @@ function showPasswordChange(required=false) {
   });
   layer.querySelector('.central-cancel')?.addEventListener('click',()=>layer.remove());
   document.body.appendChild(layer);
+}
+async function loadCentralPermissions() {
+  if(!centralServerMode||!centralSession||centralSession.role!=='manager')return;
+  try {
+    const result=await api.permissions();
+    const moduleMap={dashboard:'dashboard',items:'items',stores:'warehouses',receipt:'receipts',issue:'issues',transfer:'transfers',requests:'requisitions',machines:'machines',fuel:'fuel-oil',stocktake:'stocktake',reports:'reports',users:'users',settings:'settings'};
+    const reverseAction={read:'view',create:'create',update:'edit',approve:'approve'};
+    for(const roleId of ['accountant','storekeeper']){
+      const saved=result.roles?.[roleId]||{},permissions={};
+      for(const [uiKey,serverKey] of Object.entries(moduleMap)){
+        const values=saved[serverKey]||[];
+        permissions[uiKey]=[...new Set(values.flatMap(value=>value==='read'?['view','print']:reverseAction[value]?[reverseAction[value]]:[]))];
+      }
+      const target=roleState.roles.find(role=>role.id===roleId);if(target)target.permissions=permissions;
+    }
+  } catch(error){console.error('Loading role permissions failed:',error);}
 }
 async function loadCentralUsers() {
   try {
@@ -560,7 +592,7 @@ async function initializeCentralServer() {
     try {
       const session=await api.me();
       centralSession=session.user;centralPermissions=session.permissions||{};
-      await loadCentralUsers();await loadCentralSnapshot();showCentralSession();
+      await loadCentralUsers();await loadCentralPermissions();await loadCentralSnapshot();showCentralSession();
       if(centralSession.mustChangePassword)showPasswordChange(true);
     } catch(error) {
       if(error.status===401)showCentralLogin();
