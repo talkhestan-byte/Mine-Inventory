@@ -52,3 +52,29 @@ test('repair receipt rejects quantities beyond outstanding dispatch and duplicat
  assert.throws(()=>receiveRepairOrder(db,order.id,{receiptNo:'RR-X',date:'1405/01/06',lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1),{status:409});
  db.close();
 });
+
+
+test('paid repair invoice creates one balanced expense voucher atomically',()=>{
+ const db=setup(),order=request(db);approveRepairOrder(db,order.id,2);dispatchRepairOrder(db,order.id,{date:'1405/01/03'},1);
+ const line=order.lines[0];
+ const result=receiveRepairOrder(db,order.id,{receiptNo:'RR-PAID',date:'1405/01/05',repairCost:250000,invoiceNo:'INV-77',invoiceDate:'1405/01/04',paymentMethod:'bank',paymentAccount:'بانک ملت - حساب جاری',lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1);
+ const voucher=result.repair.receipts.find(x=>x.receipt_no==='RR-PAID').voucher;
+ assert.ok(voucher);
+ assert.equal(voucher.amount,250000);
+ assert.equal(voucher.lines.length,2);
+ assert.equal(voucher.lines.reduce((n,x)=>n+x.debit,0),250000);
+ assert.equal(voucher.lines.reduce((n,x)=>n+x.credit,0),250000);
+ assert.equal(voucher.lines[0].account_title,'هزینه تعمیر و نگهداری ماشین‌آلات');
+ assert.equal(voucher.lines[1].account_title,'بانک - بانک ملت - حساب جاری');
+ db.close();
+});
+
+test('positive repair cost requires invoice and payment details; zero cost creates no voucher',()=>{
+ const db=setup(),order=request(db);approveRepairOrder(db,order.id,2);dispatchRepairOrder(db,order.id,{date:'1405/01/03'},1);
+ const line=order.lines[0];
+ assert.throws(()=>receiveRepairOrder(db,order.id,{receiptNo:'RR-MISSING',date:'1405/01/05',repairCost:1000,lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1),{status:400});
+ const result=receiveRepairOrder(db,order.id,{receiptNo:'RR-FREE',date:'1405/01/05',repairCost:0,lines:[{lineId:line.id,quantity:1,condition:'repaired'}]},1);
+ assert.equal(result.repair.receipts[0].voucher,null);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM repair_expense_vouchers').get().n,0);
+ db.close();
+});
