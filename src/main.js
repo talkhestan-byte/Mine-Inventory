@@ -45,7 +45,6 @@ async function transferSave(){if(centralServerMode)await persistCentralSnapshot(
 const transferShell = '<div class="transfer-wrap"><div class="transfer-head"><div><h2>مدیریت جابه‌جایی بین انبارها</h2><p>ثبت درخواست، کنترل موجودی، تأیید، تحویل و دریافت کالا و سوابق اسناد</p></div><div class="transfer-actions"><button class="transfer-btn" data-transfer-tab="history">سوابق و اسناد</button><button class="transfer-btn primary" data-transfer-tab="new">＋ ثبت جابه‌جایی جدید</button></div></div><div class="transfer-tabs"><button class="transfer-tab active" data-transfer-tab="overview">نمای کلی</button><button class="transfer-tab" data-transfer-tab="new">ثبت جابه‌جایی</button><button class="transfer-tab" data-transfer-tab="requests">درخواست‌ها</button><button class="transfer-tab" data-transfer-tab="approval">تأیید و تحویل</button><button class="transfer-tab" data-transfer-tab="history">سوابق اسناد</button><button class="transfer-tab" data-transfer-tab="reports">گزارش‌ها</button></div><div id="transfer-view">'+transferOverview+'</div></div>';
 const mainContent = document.querySelector('.content');
 const initialDashboard = mainContent.innerHTML;
-function openTransfer(tab){mainContent.innerHTML=transferShell;const view=document.querySelector('#transfer-view');view.innerHTML=transferPages[tab]||transferOverview;document.querySelectorAll('.transfer-tab').forEach(b=>b.classList.toggle('active',b.dataset.transferTab===tab));}
 
 /* Master data screens: operator-created item names; fixed warehouse structure. */
 const masterCss=document.createElement('style');
