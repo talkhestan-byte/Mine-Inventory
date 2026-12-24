@@ -10,3 +10,9 @@ test('validates Jalali dates with Persian and Arabic numerals',()=>{
   assert.equal(isValidJalaliDate('۱۴۰۵/۱۳/۰۱'),false);
   assert.equal(isValidJalaliDate('2026-12-24'),false);
 });
+
+test('validates Esfand 30 only in actual leap years',()=>{
+  assert.equal(isValidJalaliDate('1403/12/30'),true);
+  assert.equal(isValidJalaliDate('1404/12/30'),false);
+  assert.equal(isValidJalaliDate('1404/12/29'),true);
+});
