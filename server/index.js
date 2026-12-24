@@ -501,6 +501,35 @@ app.put('/api/users/:id/warehouses', auth, (req,res) => {
   res.json({userId:id,warehouses:assignedWarehouses(id)});
 });
 
+
+function accountingCsvCell(value){
+  const text=String(value??'').replace(/\\r?\\n/g,' ');
+  return '"'+text.replace(/"/g,'""')+'"';
+}
+app.get('/api/accounting/export.csv', auth, (req,res) => {
+  if(!['manager','accountant'].includes(req.user.role))return res.status(403).json({error:'خروجی حسابداری فقط در اختیار مدیر و حسابدار است.'});
+  const from=String(req.query.from||'').trim(),to=String(req.query.to||'').trim();
+  if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ باید شمسی و با قالب سال/ماه/روز باشد.'});
+  const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+  const rows=[['نوع اطلاعات','شماره سند','تاریخ شمسی','طرف حساب/شرح','کد کالا','نام کالا','انبار','مقدار','واحد','مبلغ ریال','وضعیت','شناسه داخلی']];
+  const add=(kind,items,mapper)=>{for(const item of Array.isArray(items)?items:[]){
+    const date=String(item.date||item.jalaliDate||'');
+    if(from&&date&&date<from)continue;if(to&&date&&date>to)continue;
+    rows.push(mapper(item));
+  }};
+  add('رسید انبار',snapshot.inventoryDocState?.receipt,item=>['رسید انبار',item.no||item.number,item.date,item.supplier||item.party||item.title,item.itemCode||'',item.itemName||item.name||'',item.store||item.warehouse||'',item.qty??item.quantity??'',item.unit||'',item.totalAmount??item.amount??'',item.status||'',item.id||'']);
+  add('حواله انبار',snapshot.inventoryDocState?.issue,item=>['حواله انبار',item.no||item.number,item.date,item.receiver||item.party||item.title,item.itemCode||'',item.itemName||item.name||'',item.store||item.warehouse||'',item.qty??item.quantity??'',item.unit||'',item.totalAmount??item.amount??'',item.status||'',item.id||'']);
+  add('مصرف قطعه ماشین‌آلات',snapshot.machineState?.usage,item=>['مصرف قطعه ماشین‌آلات',item.no||item.number,item.date,item.machineName||item.machine||item.description,item.itemCode||item.code||'',item.itemName||item.name||'',item.store||item.warehouse||'',item.qty??item.quantity??'',item.unit||'',item.amount??'',item.status||'ثبت‌شده',item.id||'']);
+  add('تحویل سوخت و روغن',snapshot.fuelOilState?.records,item=>['تحویل سوخت و روغن',item.no||item.number,item.date,item.machineName||item.receiver||item.person,item.itemCode||'',item.itemName||item.product||item.type||'',item.store||item.warehouse||'',item.qty??item.quantity??'',item.unit||'',item.amount??'',item.status||'ثبت‌شده',item.id||'']);
+  add('انبارگردانی',snapshot.stocktakeState?.sessions,item=>['انبارگردانی',item.no||item.number,item.date,item.store||item.warehouse,'','','', (item.lines||[]).length,'قلم', '',item.status||'',item.id||'']);
+  const csv='\\uFEFF'+rows.map(line=>line.map(accountingCsvCell).join(',')).join('\\r\\n');
+  audit(req.user,'export_accounting_csv','accounting-export',null,JSON.stringify({from,to,rowCount:rows.length-1}));
+  res.setHeader('Content-Type','text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition','attachment; filename="mine-inventory-sepidar-export.csv"');
+  res.send(csv);
+});
+
 app.get('/api/data/:module', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
   return permit(req.params.module,'read')(req,res,() => {
