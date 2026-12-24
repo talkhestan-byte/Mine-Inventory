@@ -9,7 +9,7 @@ function inventoryAttachmentLinks(files){
  const list=Array.isArray(files)?files:[];
  return list.length?list.map((url,i)=>'<a href="'+invEscape(url)+'" target="_blank" rel="noopener">پیوست '+(i+1)+'</a>').join('، '):'—';
 }
-const menu=[['⌂','داشبورد'],['▣','کالاها'],['▤','انبارها'],['♧','رسید انبار'],['➜','حواله خروج'],['⇄','انتقال بین انبارها'],['▤','درخواست کالا'],['⚒','ماشین‌آلات'],['◉','سوخت و روغن'],['▣','انبارگردانی'],['▧','گزارش‌ها'],['♙','کاربران'],['⚙','تنظیمات']];
+const menu=[['⌂','داشبورد'],['▣','کالاها'],['▤','انبارها'],['♧','رسید انبار'],['➜','حواله خروج'],['⇄','انتقال بین انبارها'],['▤','درخواست کالا'],['🛒','خرید و تأمین'],['⚒','ماشین‌آلات'],['◉','سوخت و روغن'],['▣','انبارگردانی'],['▧','گزارش‌ها'],['♙','کاربران'],['⚙','تنظیمات']];
 const stores=[];
 const docs=[];
 const menuHTML=menu.map((m,i)=>'<a class="'+(i===0?'selected':'')+'" href="#"><span>'+m[0]+'</span>'+m[1]+'</a>').join('');
@@ -128,7 +128,7 @@ document.addEventListener('click',e=>{
  if(e.target.closest('[data-set-backup-save]')){inventorySettings.backupNote=document.querySelector('#set-backup-note').value;alert('یادداشت ذخیره شد؛ پشتیبان‌گیری هنوز فعال نیست.');}
 });
 
-function showSection(index){document.querySelectorAll('.sidebar a').forEach((a,i)=>a.classList.toggle('selected',i===index));if(index===0)mainContent.innerHTML=initialDashboard;else if(index===1)masterPage('items','list');else if(index===2)masterPage('stores','list');else if(index===3)renderInventoryDocs('receipt');else if(index===4)renderInventoryDocs('issue');else if(index===5)openTransfer('overview');else if(index===6)renderStockRequests('list');else if(index===7)renderMachineFleet('list');else if(index===8)renderFuelOil('overview');else if(index===9)renderStocktake('overview');else if(index===10)renderInventoryReports('overview');else if(index===11)renderUserAdministration('users');else if(index===12)renderSystemSettings('company');else mainContent.innerHTML='<section class="panel" style="padding:28px;direction:rtl"><h3>'+menu[index][1]+'</h3><p>این بخش در مراحل بعدی توسعه سامانه تکمیل خواهد شد.</p></section>';}
+function showSection(index){document.querySelectorAll('.sidebar a').forEach((a,i)=>a.classList.toggle('selected',i===index));if(index===0)mainContent.innerHTML=initialDashboard;else if(index===1)masterPage('items','list');else if(index===2)masterPage('stores','list');else if(index===3)renderInventoryDocs('receipt');else if(index===4)renderInventoryDocs('issue');else if(index===5)openTransfer('overview');else if(index===6)renderStockRequests('list');else if(index===7)renderProcurementWorkspace('overview');else if(index===8)renderMachineFleet('list');else if(index===9)renderFuelOil('overview');else if(index===10)renderStocktake('overview');else if(index===11)renderInventoryReports('overview');else if(index===12)renderUserAdministration('users');else if(index===13)renderSystemSettings('company');else mainContent.innerHTML='<section class="panel" style="padding:28px;direction:rtl"><h3>'+menu[index][1]+'</h3><p>این بخش در مراحل بعدی توسعه سامانه تکمیل خواهد شد.</p></section>';}
 document.querySelectorAll('.sidebar a').forEach((link,index)=>{link.addEventListener('click',event=>{event.preventDefault();showSection(index);});});
 document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-master-tab]');
@@ -451,7 +451,7 @@ document.addEventListener('click',event=>{
 
 
 /* User, role and operation-permission administration UI. Session-only configuration; secure authentication requires the central server. */
-const accessModules=[['dashboard','داشبورد'],['items','تعریف و ویرایش کالا'],['stores','ساختار انبارها'],['receipt','ثبت رسید'],['issue','ثبت حواله'],['transfer','انتقال بین انبارها'],['requests','درخواست کالا'],['machines','ماشین‌آلات و مصرف قطعات'],['fuel','سوخت و روغن'],['stocktake','انبارگردانی'],['reports','گزارش‌ها'],['users','مدیریت کاربران'],['settings','تنظیمات']];
+const accessModules=[['dashboard','داشبورد'],['items','تعریف و ویرایش کالا'],['stores','ساختار انبارها'],['receipt','ثبت رسید'],['issue','ثبت حواله'],['transfer','انتقال بین انبارها'],['requests','درخواست کالا'],['machines','ماشین‌آلات و مصرف قطعات'],['fuel','سوخت و روغن'],['stocktake','انبارگردانی'],['procurement','خرید و تأمین'],['reports','گزارش‌ها'],['users','مدیریت کاربران'],['settings','تنظیمات']];
 const accessActions=[['view','مشاهده'],['create','ثبت جدید'],['edit','ویرایش'],['approve','تأیید نهایی'],['print','چاپ / خروجی']];
 const roleState={roles:[
  {id:'manager',name:'مدیر معدن',description:'دسترسی مدیریتی کامل به همه بخش‌ها و عملیات سامانه',permissions:Object.fromEntries(accessModules.map(m=>[m[0],accessActions.map(a=>a[0])]))},
@@ -491,7 +491,7 @@ document.addEventListener('click',async event=>{
   if(!centralServerMode||!centralSession||centralSession.role!=='manager'){alert('فقط مدیر معدن در اتصال به سرور می‌تواند مجوزها را ذخیره کند.');return;}
   const roleId=document.querySelector('.acc-wrap')?.dataset.roleId;
   if(!['accountant','storekeeper'].includes(roleId)){alert('مجوزهای مدیر معدن قابل محدودسازی نیست.');return;}
-  const moduleMap={dashboard:'dashboard',items:'items',stores:'warehouses',receipt:'receipts',issue:'issues',transfer:'transfers',requests:'requisitions',machines:'machines',fuel:'fuel-oil',stocktake:'stocktake',reports:'reports',users:'users',settings:'settings'};
+  const moduleMap={dashboard:'dashboard',items:'items',stores:'warehouses',receipt:'receipts',issue:'issues',transfer:'transfers',requests:'requisitions',machines:'machines',fuel:'fuel-oil',stocktake:'stocktake',procurement:'procurement',reports:'reports',users:'users',settings:'settings'};
   const actionMap={view:'read',create:'create',edit:'update',approve:'approve',print:'read'};
   const permissions={};
   accessModules.forEach(([key])=>{permissions[moduleMap[key]]=accessActions.filter(([action])=>document.querySelector('[data-acc-permission="'+key+'|'+action+'"]')?.checked).map(([action])=>actionMap[action]).filter(Boolean);});
@@ -543,7 +543,7 @@ document.addEventListener('click',async event=>{
 const centralServerMode = location.pathname.startsWith('/Mine-Inventory/') && !location.hostname.endsWith('github.io');
 let centralSession = null;
 let centralPermissions = {};
-const accountantMutationSelector='[data-save-item],[data-save-group],[data-save-location],[data-set-company-save],[data-set-dept-add],[data-set-dept-del],[data-set-unit-add],[data-set-unit-del],[data-set-number-save],[data-set-control-save],[data-set-backup-save],[data-inv-save],[data-inv-finalize],[data-inv-delivery-save],[data-req-save],[data-req-decision],[data-req-buy-save],[data-req-bought],[data-mach-save],[data-mach-usage-save],[data-fuel-save],[data-count-start],[data-count-save-lines],[data-count-approve],[data-transfer-add-line],[data-transfer-remove-line],[data-transfer-create],[data-transfer-approve],[data-transfer-reject],[data-transfer-dispatch],[data-transfer-receive],[data-acc-save-user],[data-acc-toggle]';
+const accountantMutationSelector='[data-save-item],[data-save-group],[data-save-location],[data-set-company-save],[data-set-dept-add],[data-set-dept-del],[data-set-unit-add],[data-set-unit-del],[data-set-number-save],[data-set-control-save],[data-set-backup-save],[data-inv-save],[data-inv-finalize],[data-inv-delivery-save],[data-req-save],[data-req-decision],[data-req-buy-save],[data-req-bought],[data-mach-save],[data-mach-usage-save],[data-fuel-save],[data-count-start],[data-count-save-lines],[data-count-approve],[data-proc-save-supplier],[data-proc-create-order],[data-proc-approve-order],[data-proc-receive-order],[data-proc-reserve],[data-proc-release],[data-proc-create-return],[data-proc-approve-return],[data-proc-post-return],[data-transfer-add-line],[data-transfer-remove-line],[data-transfer-create],[data-transfer-approve],[data-transfer-reject],[data-transfer-dispatch],[data-transfer-receive],[data-acc-save-user],[data-acc-toggle]';
 document.addEventListener('click',event=>{
  if(centralServerMode&&centralSession?.role==='accountant'&&event.target.closest(accountantMutationSelector)){
   event.preventDefault();event.stopImmediatePropagation();
