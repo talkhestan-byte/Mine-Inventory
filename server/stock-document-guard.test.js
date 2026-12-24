@@ -26,7 +26,7 @@ test('new receipt/issue finalization requires matching ledger transaction', () =
 test('legacy finalized documents pass unchanged but cannot be removed or have core lines changed', () => {
   const old=base(), next=base();
   const doc={id:'r1',no:'RC-1',status:'تأیید شده',store:'A',lines:[{code:'X',qty:2}]};
-  old.inventoryDocState.receipt.push(doc); next.inventoryDocState.receipt.push({...doc,history:[{action:'legacy'}]});
+  old.inventoryDocState.receipt.push(doc); next.inventoryDocState.receipt.push(JSON.parse(JSON.stringify({...doc,history:[{action:'legacy'}]})));
   assert.equal(validateStockDocumentTransitions(next,old,()=>false),true);
   next.inventoryDocState.receipt[0].lines[0].qty=3;
   assert.throws(()=>validateStockDocumentTransitions(next,old,()=>false),/قابل تغییر نیست/);
