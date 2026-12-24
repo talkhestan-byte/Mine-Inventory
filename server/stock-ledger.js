@@ -161,7 +161,7 @@ export function createStockTransaction(db, input, actorId) {
   const documentNo = String(input?.documentNo ?? '').trim().slice(0,100);
   const note = String(input?.note ?? '').trim().slice(0,1000);
   const lines = input?.lines;
-  if (!['receipt','issue','transfer','stocktake','machine_usage','fuel_usage','opening_balance','purchase_receipt','return_in','return_out'].includes(sourceType) ||
+  if (!['receipt','issue','transfer','stocktake','machine_usage','fuel_usage','opening_balance','purchase_receipt','return_in','return_out','repair_dispatch','repair_return'].includes(sourceType) ||
       !sourceId || sourceId.length > 120 || !isValidJalaliDate(movementDate) ||
       !Array.isArray(lines) || lines.length < 1 || lines.length > 500) {
     const error = new Error('اطلاعات تراکنش انبار معتبر نیست.'); error.status = 400; throw error;
