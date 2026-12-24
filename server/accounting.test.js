@@ -9,10 +9,10 @@ function setup(){
   initializeAccounting(db);
   const routes=new Map(),app={get:(p,...h)=>routes.set('GET '+p,h.at(-1)),post:(p,...h)=>routes.set('POST '+p,h.at(-1))};
   registerAccountingRoutes(app,{db,auth:(req,res,next)=>next(),audit:()=>{},isValidJalaliDate:v=>/^\\d{4}\\/\\d{2}\\/\\d{2}$/.test(v),normalizeJalaliDate:v=>String(v||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))});
-  async function call(method,path,{user=1,body={},query={}}={}){
+  async function call(method,path,{user=1,body={},query={},params={}}={}){
     const handler=routes.get(method+' '+path);assert.ok(handler,'route not found: '+method+' '+path);
     const res={code:200,data:null,status(n){this.code=n;return this;},json(v){this.data=v;return this;}};
-    await handler({user:{id:user,role:user===1?'manager':user===2?'accountant':'storekeeper'},body,query,params:{}},res);
+    await handler({user:{id:user,role:user===1?'manager':user===2?'accountant':'storekeeper'},body,query,params},res);
     return res;
   }
   return {db,call};
@@ -43,11 +43,11 @@ test('only manager can post a journal and drafts stay out of reports',async()=>{
  const created=await call('POST','/api/accounting/journals',{user:2,body:{number:'J2',entryDate:'۱۴۰۵/۰۱/۰۱',fiscalPeriodId:'FY1405',description:'test',lines:[{accountCode:'111',debit:100,credit:0},{accountCode:'31',debit:0,credit:100}]}});
  assert.equal(created.code,201);
  const draft=db.prepare("SELECT id FROM acc_journals WHERE number='J2'").get();
- const forbidden=await call('POST','/api/accounting/journals/:id/post',{user:2});
+ const forbidden=await call('POST','/api/accounting/journals/:id/post',{user:2,params:{id:draft.id}});
  assert.equal(forbidden.code,403);
  const report=await call('GET','/api/accounting/reports/trial-balance');
  assert.equal(report.data.find(x=>x.code==='111').debit,0);
- const post=await call('POST','/api/accounting/journals/:id/post',{user:1});
- assert.equal(post.code,409); // no route parameter is supplied in this direct handler harness
+ const post=await call('POST','/api/accounting/journals/:id/post',{user:1,params:{id:draft.id}});
+ assert.equal(post.code,200);
  db.close();
 });
