@@ -16,6 +16,8 @@ export function validateStockDocumentTransitions(incoming, current, hasTransacti
       const previous = old.get(id);
       const isFinal = kind === 'receipt' ? receiptFinal(doc) : issueFinal(doc);
       const wasFinal = kind === 'receipt' ? receiptFinal(previous) : issueFinal(previous);
+      if (previous && wasFinal && !(kind === 'receipt' ? receiptFinal(doc) : issueFinal(doc)))
+        fail('وضعیت سند نهایی ' + doc.no + ' قابل بازگردانی نیست؛ برای اصلاح باید سند برگشت ثبت شود.');
       if (previous && wasFinal && !same(docCore(doc), docCore(previous)))
         fail('اقلام و مشخصات اصلی سند نهایی ' + doc.no + ' قابل تغییر نیست؛ برای اصلاح باید سند برگشت ثبت شود.');
       if (isFinal && (!previous || !wasFinal) && !hasTransaction(kind, id))
@@ -30,6 +32,8 @@ export function validateStockDocumentTransitions(incoming, current, hasTransacti
   const oldTransfers = byId(current?.transferState?.records);
   for (const [id, doc] of nextTransfers) {
     const previous = oldTransfers.get(id);
+    if (previous && transferFinal(previous) && !transferFinal(doc))
+      fail('وضعیت انتقال تکمیل‌شده ' + doc.no + ' قابل بازگردانی نیست.');
     if (previous && transferFinal(previous) && !same(transferCore(doc), transferCore(previous)))
       fail('اقلام و مشخصات اصلی انتقال نهایی ' + doc.no + ' قابل تغییر نیست.');
     if (transferFinal(doc) && (!previous || !transferFinal(previous)) && !hasTransaction('transfer', id))
