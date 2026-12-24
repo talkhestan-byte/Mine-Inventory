@@ -431,4 +431,23 @@ app.use((err, _req, res, _next) => {
   console.error(err);
   res.status(500).json({ error: 'خطای داخلی سرور رخ داد.' });
 });
-app.listen(PORT,HOST,() => console.log(`Mine Inventory server listening on http://${HOST}:${PORT}`));
+app.listen(PORT,HOST,() => {
+  console.log(`Mine Inventory server listening on http://${HOST}:${PORT}`);
+  let backupRunning = false;
+  const automaticBackup = async () => {
+    if (backupRunning) return;
+    backupRunning = true;
+    try {
+      const result = await createDatabaseBackup(db, backupDir, { keep: 14 });
+      audit(null, 'automatic_backup', 'settings', result.filename, String(result.size));
+      console.log('Automatic database backup created:', result.filename);
+    } catch (error) {
+      console.error('Automatic database backup failed:', error);
+    } finally {
+      backupRunning = false;
+    }
+  };
+  automaticBackup();
+  const backupTimer = setInterval(automaticBackup, 24 * 60 * 60 * 1000);
+  backupTimer.unref();
+});
