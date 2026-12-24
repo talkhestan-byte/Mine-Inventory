@@ -91,3 +91,32 @@ test('machine, fuel and stocktake histories cannot be erased after posting', () 
     assert.throws(()=>validateStockDocumentTransitions(next,old,(t,x)=>t===type&&x===id),new RegExp(message));
   }
 });
+
+test('receipt, issue and transfer statuses follow the server-side workflow', () => {
+  const cases = [
+    ['receipt','پیش‌نویس','تأیید شده'],
+    ['issue','در انتظار تأیید','تحویل‌شده'],
+    ['transfer','pending','completed']
+  ];
+  for (const [kind, from, to] of cases) {
+    const old=base(), next=base();
+    if (kind==='transfer') {
+      old.transferState.records.push({id:'t1',no:'TR-1',status:from,lines:[]});
+      next.transferState.records.push({id:'t1',no:'TR-1',status:to,lines:[]});
+    } else {
+      old.inventoryDocState[kind].push({id:kind==='receipt'?'r1':'i1',no:'DOC-1',status:from,lines:[]});
+      next.inventoryDocState[kind].push({id:kind==='receipt'?'r1':'i1',no:'DOC-1',status:to,lines:[]});
+    }
+    assert.throws(()=>validateStockDocumentTransitions(next,old,()=>true),/تغییر وضعیت سند/);
+  }
+});
+test('valid adjacent workflow transitions are accepted', () => {
+  const old=base(), next=base();
+  old.inventoryDocState.receipt.push({id:'r1',no:'RC-1',status:'پیش‌نویس',lines:[],history:[]});
+  next.inventoryDocState.receipt.push({id:'r1',no:'RC-1',status:'در انتظار تأیید',lines:[],history:[{action:'ارسال'}]});
+  assert.equal(validateStockDocumentTransitions(next,old,()=>false),true);
+  const oldTransfer=base(), nextTransfer=base();
+  oldTransfer.transferState.records.push({id:'t1',no:'TR-1',status:'pending',lines:[],history:[]});
+  nextTransfer.transferState.records.push({id:'t1',no:'TR-1',status:'approved',lines:[],history:[{action:'تأیید'}]});
+  assert.equal(validateStockDocumentTransitions(nextTransfer,oldTransfer,()=>false),true);
+});
