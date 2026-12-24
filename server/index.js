@@ -111,13 +111,13 @@ function validateAppStateWrite(req,res,next){
     const oldHistory=Array.isArray(old?.history)?old.history:[];
     if(!old){
       if(item.status!=='در انتظار بررسی'||(item.reviewNote||'')!==''||
-         history.some(h=>h.user!==req.user.fullName&&h.user!==req.user.username))
+         history.some(h=>h.user!==req.user.fullName&&h.user!==req.user.username&&!(req.user.role==='storekeeper'&&h.user==='انباردار')))
         return res.status(403).json({error:'درخواست جدید باید بدون تصمیم مدیریتی و با هویت ثبت‌کننده ایجاد شود.'});
       continue;
     }
     if(!sameJson(item.status,old.status)||!sameJson(item.reviewNote,old.reviewNote)||
        history.length<oldHistory.length||!sameJson(history.slice(0,oldHistory.length),oldHistory)||
-       history.slice(oldHistory.length).some(h=>h.user!==req.user.fullName&&h.user!==req.user.username))
+       history.slice(oldHistory.length).some(h=>h.user!==req.user.fullName&&h.user!==req.user.username&&!(req.user.role==='storekeeper'&&h.user==='انباردار')))
       return res.status(403).json({error:'تغییر تصمیم یا سوابق قبلی درخواست فقط در اختیار مدیر معدن است.'});
   }
   for(const old of current.stockRequestState||[])if(!(incoming.stockRequestState||[]).some(x=>x.id===old.id))return res.status(403).json({error:'حذف درخواست‌های ثبت‌شده مجاز نیست.'});
