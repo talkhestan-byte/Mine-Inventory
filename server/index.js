@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements } from './stock-ledger.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 import { validateStockDocumentTransitions } from './stock-document-guard.js';
+import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -388,6 +389,31 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
     if (String(error.code || '').includes('CONSTRAINT')) return res.status(409).json({error:'سند گردش موجودی تکراری یا نامعتبر است.'});
     throw error;
   }
+});
+
+const backupDir = path.join(dataDir,'backups');
+app.get('/api/backups', auth, (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند نسخه‌های پشتیبان را مشاهده کند.'});
+  listDatabaseBackups(backupDir).then(rows=>res.json(rows)).catch(error=>{console.error(error);res.status(500).json({error:'خواندن فهرست پشتیبان‌ها انجام نشد.'});});
+});
+app.post('/api/backups', auth, async (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند پشتیبان تهیه کند.'});
+  try {
+    const backup=await createDatabaseBackup(db,backupDir,{keep:14});
+    audit(req.user,'create_backup','settings',backup.filename, String(backup.size));
+    res.status(201).json(backup);
+  } catch(error) {
+    console.error(error);
+    res.status(500).json({error:'تهیه نسخه پشتیبان ناموفق بود.'});
+  }
+});
+app.get('/api/backups/:filename', auth, async (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'دریافت نسخه پشتیبان فقط در اختیار مدیر معدن است.'});
+  const filename=String(req.params.filename||'');
+  if(!/^mine-inventory-[0-9T-]+\\.sqlite$/.test(filename))return res.status(400).json({error:'نام فایل پشتیبان نامعتبر است.'});
+  const available=await listDatabaseBackups(backupDir);
+  if(!available.some(item=>item.filename===filename))return res.status(404).json({error:'نسخه پشتیبان پیدا نشد.'});
+  res.download(path.join(backupDir,filename),filename);
 });
 
 app.get('/api/audit', auth, permit('settings','read'), (req,res) => {
