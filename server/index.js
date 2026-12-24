@@ -446,7 +446,14 @@ app.post('/api/attachments', auth, (req,res) => {
     if(error)return res.status(error.status===413?413:400).json({error:'فایل پیوست نامعتبر یا بزرگ‌تر از ۸ مگابایت است.'});
     const mime=String(req.headers['content-type']||'').split(';')[0].toLowerCase();
     const extension=attachmentTypes[mime];
-    if(!extension||!Buffer.isBuffer(req.body)||req.body.length===0)return res.status(400).json({error:'فقط تصویر JPG/PNG/WEBP یا PDF مجاز است.'});
+    const buffer=req.body;
+    const signatures={
+      'image/jpeg':b=>b.length>=3&&b[0]===0xff&&b[1]===0xd8&&b[2]===0xff,
+      'image/png':b=>b.length>=8&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
+      'image/webp':b=>b.length>=12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP',
+      'application/pdf':b=>b.length>=5&&b.toString('ascii',0,5)==='%PDF-'
+    };
+    if(!extension||!Buffer.isBuffer(buffer)||buffer.length===0||!signatures[mime](buffer))return res.status(400).json({error:'محتوای فایل با نوع اعلام‌شده سازگار نیست؛ فقط تصویر معتبر JPG/PNG/WEBP یا PDF مجاز است.'});
     fs.mkdirSync(attachmentDir,{recursive:true});
     const id=randomUUID(),filename=id+'.'+extension;
     fs.writeFileSync(path.join(attachmentDir,filename),req.body,{flag:'wx'});
