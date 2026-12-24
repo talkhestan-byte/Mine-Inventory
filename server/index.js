@@ -449,6 +449,26 @@ app.get('/api/backups/:filename', auth, async (req,res) => {
   res.download(path.join(backupDir,filename),filename);
 });
 
+app.get('/api/workflow/inbox', auth, permit('app-state','read'), (req,res) => {
+  const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+  const items=[];
+  const add=(kind,rows,predicate,action)=>{for(const doc of Array.isArray(rows)?rows:[])if(predicate(doc))items.push({kind,id:String(doc.id||''),number:String(doc.no||doc.number||doc.id||''),date:String(doc.date||''),status:String(doc.status||''),title:String(doc.title||doc.party||doc.requester||''),action});};
+  const role=req.user.role;
+  if(role==='manager'||role==='accountant'){
+    add('receipt',snapshot.inventoryDocState?.receipt,d=>d.status==='در انتظار تأیید','تأیید رسید');
+    add('issue',snapshot.inventoryDocState?.issue,d=>d.status==='در انتظار تأیید','تأیید حواله');
+    add('transfer',snapshot.transferState?.records,d=>d.status==='pending','بررسی درخواست انتقال');
+    add('requisition',snapshot.stockRequestState,d=>d.status==='در انتظار بررسی','بررسی درخواست کالا');
+  }
+  if(role==='storekeeper'||role==='accountant'){
+    add('issue',snapshot.inventoryDocState?.issue,d=>d.status==='آماده تحویل','ثبت تحویل');
+    add('transfer',snapshot.transferState?.records,d=>['approved','dispatched'].includes(d.status),'ارسال یا تأیید دریافت انتقال');
+    add('requisition',snapshot.stockRequestState,d=>['تأیید شد','در انتظار خرید','خریداری شد'].includes(d.status),'پیگیری درخواست کالا');
+  }
+  res.json(items.sort((a,b)=>a.date.localeCompare(b.date)));
+});
+
 app.get('/api/workflow/events', auth, permit('app-state','read'), (req,res) => {
   const limit=Math.max(1,Math.min(1000,Number(req.query.limit)||200));
   const rows=db.prepare("SELECT username,action AS eventType,module AS documentType,record_id AS documentId,details,created_at AS createdAt FROM audit_logs WHERE action='workflow_transition' ORDER BY id DESC LIMIT ?").all(limit);
