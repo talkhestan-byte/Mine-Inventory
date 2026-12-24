@@ -21,6 +21,7 @@ import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 import { applyStockCommandToSnapshot } from './stock-command.js';
 import { initializeWarehouseStore, syncWarehouseStore, loadWarehouseStore } from './warehouse-store.js';
+import { initializeProcurement, createSupplier, listSuppliers, createPurchaseOrder, getPurchaseOrder, listPurchaseOrders, approvePurchaseOrder, receivePurchaseOrder, createStockReservation, closeStockReservation, listStockReservations, validateUnreservedOutflow, consumeReservationsForSource, createStockReturn, getStockReturn, listStockReturns, postStockReturn } from './procurement.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -141,6 +142,7 @@ const warehouseNames = [
 ];
 const initialWarehouseSnapshotRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
 initializeWarehouseStore(db,initialWarehouseSnapshotRow?JSON.parse(initialWarehouseSnapshotRow.data_json).snapshot||{}:null);
+initializeProcurement(db);
 const allActions = ['read','create','update','delete','approve'];
 const policy = {
   manager: Object.fromEntries(modules.map(m => [m, allActions])),
