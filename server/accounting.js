@@ -70,6 +70,8 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
     if(!managerOrAccountant(req,res))return;
     const {id,title}=req.body||{};const startDate=normalizeJalaliDate(req.body?.startDate),endDate=normalizeJalaliDate(req.body?.endDate);
     if(!id||!title||!isValidJalaliDate(startDate)||!isValidJalaliDate(endDate)||startDate>endDate)return res.status(400).json({error:'عنوان و بازه معتبر شمسی دوره مالی لازم است.'});
+    const collision=db.prepare("SELECT id FROM acc_fiscal_periods WHERE NOT(end_date<? OR start_date>?) LIMIT 1").get(startDate,endDate);
+    if(collision)return res.status(409).json({error:'بازه این دوره با یک دوره مالی دیگر هم‌پوشانی دارد.'});
     try{db.prepare('INSERT INTO acc_fiscal_periods(id,title,start_date,end_date) VALUES(?,?,?,?)').run(String(id),String(title).trim(),startDate,endDate);audit(req.user,'create','accounting-periods',id,title);res.status(201).json({id,title,startDate,endDate,status:'open'});}catch(e){res.status(409).json({error:'دوره مالی تکراری یا نامعتبر است.'});}
   });
   app.post('/api/accounting/parties',auth,(req,res)=>{
@@ -160,7 +162,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
           .run(id,number,period.id,entryDate,'برگشت سند '+original.number+' - '+String(p.description||'اصلاح سند'),original.id,req.user.id,req.user.id);
         const insert=db.prepare('INSERT INTO acc_journal_lines(journal_id,line_no,account_code,party_id,cash_account_id,description,debit,credit) VALUES(?,?,?,?,?,?,?,?)');
         originalLines.forEach((line,i)=>insert.run(id,i+1,line.account_code,line.party_id,line.cash_account_id,'برگشت: '+line.description,line.credit,line.debit));
-        db.prepare("UPDATE acc_journals SET status='reversed' WHERE id=? AND status='posted'").run(original.id);
+        // Keep the original posted in the ledger; the posted inverse journal nets it to zero.
         return {id,number,originalId:original.id,status:'posted'};
       })();
     }catch(error){return res.status(error.status||409).json({error:error.message||'ثبت برگشت سند انجام نشد؛ شماره سند ممکن است تکراری باشد.'});}
