@@ -19,6 +19,7 @@ import { defaultRolePermissions, normalizeRolePermissions } from './role-policy.
 import { isValidJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
+import { applyStockCommandToSnapshot } from './stock-command.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -651,8 +652,28 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
     }
   }
   try {
-    const result = createStockTransaction(db, req.body, req.user.id);
-    audit(req.user,'post_stock_transaction','stock-ledger',result.id, result.sourceType + ':' + result.sourceId);
+    const commit = db.transaction(() => {
+      const stateRow=db.prepare("SELECT data_json,version FROM records WHERE module='app-state' AND id='singleton'").get();
+      if(!stateRow)throw Object.assign(new Error('مخزن اصلی اطلاعات برای ثبت عملیات موجود نیست.'),{status:409});
+      const stateData=JSON.parse(stateRow.data_json);
+      const snapshot=stateData.snapshot||{};
+      const result=createStockTransaction(db,req.body,req.user.id);
+      applyStockCommandToSnapshot(snapshot,req.body,req.user);
+      const balances=getStockBalances(db);
+      const balanceMap=new Map(balances.map(row=>[String(row.itemCode)+'\\u0000'+String(row.warehouse),Number(row.balance)]));
+      for(const item of snapshot.masterState?.items||[]){
+        item.stockByStore=item.stockByStore||{};
+        for(const warehouse of warehouseNames)item.stockByStore[warehouse]=balanceMap.get(String(item.code)+'\\u0000'+warehouse)||0;
+      }
+      snapshot.savedAt=new Date().toISOString();
+      stateData.snapshot=snapshot;
+      const update=db.prepare("UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module='app-state' AND id='singleton' AND version=?")
+        .run(JSON.stringify(stateData),req.user.id,stateRow.version);
+      if(!update.changes)throw Object.assign(new Error('اطلاعات مرکزی هم‌زمان تغییر کرده است؛ عملیات ثبت نشد.'),{status:409});
+      audit(req.user,'post_stock_transaction','stock-ledger',result.id,result.sourceType+':'+result.sourceId);
+      return {...result,snapshotVersion:stateRow.version+1};
+    });
+    const result=commit();
     res.status(201).json(result);
   } catch(error) {
     if (error.status) return res.status(error.status).json({error:error.message});
