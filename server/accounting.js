@@ -258,6 +258,41 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
     audit(req.user,'post','accounting-journals',id,number);
     res.status(201).json({id,number,status:'posted',totalDebit:Math.max(debit,credit),totalCredit:Math.max(debit,credit)});
   });
+  // Create a traceable draft payable/inventory journal from an actual invoiced receipt.
+  app.post('/api/accounting/source-documents/purchase-receipts/:id/draft',auth,(req,res)=>{
+    if(!managerOrAccountant(req,res))return;
+    const receipt=db.prepare(`SELECT r.*,o.supplier_id,o.number order_number,s.name supplier_name
+      FROM purchase_receipts r JOIN purchase_orders o ON o.id=r.order_id
+      JOIN suppliers s ON s.id=o.supplier_id WHERE r.id=?`).get(req.params.id);
+    if(!receipt)return res.status(404).json({error:'رسید خرید پیدا نشد.'});
+    if(!receipt.invoice_no||!receipt.invoice_date||!Number.isSafeInteger(Number(receipt.invoice_amount))||Number(receipt.invoice_amount)<=0)
+      return res.status(409).json({error:'برای این رسید، فاکتور معتبر با مبلغ صحیح ریالی ثبت نشده است.'});
+    const existing=db.prepare("SELECT id,number,status FROM acc_journals WHERE source_module='purchase-invoice' AND source_id=?").get(receipt.id);
+    if(existing)return res.status(200).json({...existing,duplicate:true});
+    const entryDate=normalizeJalaliDate(receipt.invoice_date);
+    if(!isValidJalaliDate(entryDate))return res.status(409).json({error:'تاریخ فاکتور خرید معتبر نیست.'});
+    const period=db.prepare("SELECT * FROM acc_fiscal_periods WHERE status='open' AND start_date<=? AND end_date>=?").get(entryDate,entryDate);
+    if(!period)return res.status(409).json({error:'برای تاریخ فاکتور، دوره مالی باز تعریف نشده است.'});
+    const inventory=db.prepare("SELECT code FROM acc_accounts WHERE code='13' AND account_type='asset' AND active=1").get();
+    const payable=db.prepare("SELECT code FROM acc_accounts WHERE code='21' AND account_type='liability' AND active=1").get();
+    if(!inventory||!payable)return res.status(409).json({error:'حساب موجودی کالا یا حساب پرداختنی در کدینگ فعال نیست.'});
+    const partyId='supplier:'+receipt.supplier_id;
+    db.prepare("INSERT OR IGNORE INTO acc_parties(id,kind,name) VALUES(?,'supplier',?)").run(partyId,receipt.supplier_name);
+    const id=randomUUID(),number='PUR-'+String(receipt.receipt_no).replace(/[^A-Za-z0-9_-]/g,'').slice(0,30);
+    try{
+      db.transaction(()=>{
+        db.prepare("INSERT INTO acc_journals(id,number,fiscal_period_id,entry_date,description,source_module,source_id,created_by) VALUES(?,?,?,?,?,'purchase-invoice',?,?)")
+          .run(id,number,period.id,entryDate,'فاکتور خرید '+receipt.invoice_no+' - سفارش '+receipt.order_number,receipt.id,req.user.id);
+        const amount=Number(receipt.invoice_amount);
+        const line=db.prepare('INSERT INTO acc_journal_lines(journal_id,line_no,account_code,party_id,description,debit,credit) VALUES(?,?,?,?,?,?,?)');
+        line.run(id,1,'13',null,'موجودی کالای خریداری‌شده',amount,0);
+        line.run(id,2,'21',partyId,'بدهی به تأمین‌کننده '+receipt.supplier_name,0,amount);
+      })();
+    }catch(error){return res.status(409).json({error:'پیش‌نویس مالی ایجاد نشد؛ احتمالاً فاکتور قبلاً ثبت شده یا شماره سند تکراری است.'});}
+    audit(req.user,'create','accounting-journals',id,'purchase-receipt='+receipt.id+'; invoice='+receipt.invoice_no);
+    res.status(201).json({id,number,status:'draft',sourceModule:'purchase-invoice',sourceId:receipt.id,amount:Number(receipt.invoice_amount)});
+  });
+
   app.post('/api/accounting/periods/:id/close',auth,(req,res)=>{
     if(req.user.role!=='manager')return res.status(403).json({error:'بستن دوره مالی فقط با تأیید مدیر معدن مجاز است.'});
     const period=db.prepare('SELECT * FROM acc_fiscal_periods WHERE id=?').get(req.params.id);if(!period)return res.status(404).json({error:'دوره مالی پیدا نشد.'});
