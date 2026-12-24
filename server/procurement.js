@@ -28,12 +28,13 @@ export function initializeProcurement(db) {
       id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES purchase_orders(id),
       item_code TEXT NOT NULL, item_name TEXT NOT NULL, unit TEXT NOT NULL,
       quantity REAL NOT NULL CHECK(quantity > 0), unit_cost REAL NOT NULL CHECK(unit_cost >= 0),
-      received_quantity REAL NOT NULL DEFAULT 0 CHECK(received_quantity >= 0),
+      machine_id TEXT NOT NULL DEFAULT '', received_quantity REAL NOT NULL DEFAULT 0 CHECK(received_quantity >= 0),
       UNIQUE(order_id,item_code)
     );
     CREATE TABLE IF NOT EXISTS purchase_receipts (
       id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES purchase_orders(id),
       receipt_no TEXT NOT NULL UNIQUE, receipt_date TEXT NOT NULL,
+      invoice_no TEXT NOT NULL DEFAULT '', invoice_date TEXT NOT NULL DEFAULT '', invoice_amount REAL NOT NULL DEFAULT 0 CHECK(invoice_amount >= 0),
       transaction_id TEXT NOT NULL, created_by INTEGER NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -68,6 +69,11 @@ export function initializeProcurement(db) {
       quantity REAL NOT NULL CHECK(quantity > 0), note TEXT NOT NULL DEFAULT ''
     );
   `);
+  const lineColumns=new Set(db.prepare('PRAGMA table_info(purchase_order_lines)').all().map(column=>column.name));
+  if(!lineColumns.has('machine_id'))db.exec("ALTER TABLE purchase_order_lines ADD COLUMN machine_id TEXT NOT NULL DEFAULT ''");
+  const receiptColumns=new Set(db.prepare('PRAGMA table_info(purchase_receipts)').all().map(column=>column.name));
+  for(const [name,definition] of [['invoice_no',"TEXT NOT NULL DEFAULT ''"],['invoice_date',"TEXT NOT NULL DEFAULT ''"],['invoice_amount','REAL NOT NULL DEFAULT 0']])
+    if(!receiptColumns.has(name))db.exec('ALTER TABLE purchase_receipts ADD COLUMN '+name+' '+definition);
 }
 
 export function createSupplier(db, input, actorId) {
@@ -83,7 +89,7 @@ export function listSuppliers(db, includeInactive = false) {
   return db.prepare('SELECT * FROM suppliers ' + (includeInactive ? '' : 'WHERE active=1 ') + 'ORDER BY name').all();
 }
 
-export function createPurchaseOrder(db, input, actorId, warehouseNames, masterItems) {
+export function createPurchaseOrder(db, input, actorId, warehouseNames, masterItems, machines = []) {
   const supplierId = clean(input?.supplierId), warehouse = clean(input?.warehouse);
   const orderDate = clean(input?.orderDate), expectedDate = clean(input?.expectedDate);
   const lines = input?.lines;
@@ -98,16 +104,18 @@ export function createPurchaseOrder(db, input, actorId, warehouseNames, masterIt
     if (!item || clean(item.name) !== clean(line.itemName || item.name) || clean(item.unit) !== clean(line.unit || item.unit))
       fail('کالای سفارش با شناسنامه رسمی کالا مطابقت ندارد.');
     if (!positive(quantity) || !Number.isFinite(unitCost) || unitCost < 0) fail('مقدار یا قیمت واحد سفارش خرید معتبر نیست.');
-    return { id: randomUUID(), itemCode: String(item.code), itemName: String(item.name), unit: String(item.unit), quantity, unitCost };
+    const machineId=clean(line.machineId);
+    if(machineId&&!machines.some(machine=>String(machine.id)===machineId))fail('دستگاه انتخاب‌شده برای قلم خرید معتبر نیست.');
+    return { id: randomUUID(), itemCode: String(item.code), itemName: String(item.name), unit: String(item.unit), quantity, unitCost, machineId };
   });
   if (new Set(normalized.map(x => x.itemCode)).size !== normalized.length) fail('هر کالا باید فقط یک‌بار در سفارش خرید درج شود.');
   const id = randomUUID(), number = clean(input.number) || 'PO-' + id.slice(0,8).toUpperCase();
   const create = db.transaction(() => {
     db.prepare(`INSERT INTO purchase_orders(id,number,supplier_id,warehouse,order_date,expected_date,status,note,created_by)
       VALUES(?,?,?,?,?,?,'pending_approval',?,?)`).run(id,number,supplierId,warehouse,orderDate,expectedDate,clean(input.note),actorId);
-    const add = db.prepare(`INSERT INTO purchase_order_lines(id,order_id,item_code,item_name,unit,quantity,unit_cost)
-      VALUES(?,?,?,?,?,?,?)`);
-    for (const line of normalized) add.run(line.id,id,line.itemCode,line.itemName,line.unit,line.quantity,line.unitCost);
+    const add = db.prepare(`INSERT INTO purchase_order_lines(id,order_id,item_code,item_name,unit,quantity,unit_cost,machine_id)
+      VALUES(?,?,?,?,?,?,?,?)`);
+    for (const line of normalized) add.run(line.id,id,line.itemCode,line.itemName,line.unit,line.quantity,line.unitCost,line.machineId);
   });
   create();
   return getPurchaseOrder(db,id);
@@ -118,6 +126,9 @@ export function getPurchaseOrder(db, id) {
     FROM purchase_orders p JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?`).get(id);
   if (!order) return null;
   order.lines = db.prepare('SELECT * FROM purchase_order_lines WHERE order_id=? ORDER BY rowid').all(id);
+  order.receipts = db.prepare('SELECT * FROM purchase_receipts WHERE order_id=? ORDER BY created_at,rowid').all(id);
+  for(const receipt of order.receipts)receipt.lines=db.prepare(`SELECT prl.*,pol.item_code,pol.item_name,pol.unit,pol.machine_id,pol.unit_cost
+    FROM purchase_receipt_lines prl JOIN purchase_order_lines pol ON pol.id=prl.order_line_id WHERE prl.receipt_id=? ORDER BY prl.rowid`).all(receipt.id);
   return order;
 }
 
@@ -140,15 +151,17 @@ export function approvePurchaseOrder(db, id, actorId) {
 export function receivePurchaseOrder(db, id, input, actorId) {
   const receiptId = clean(input?.receiptId) || randomUUID();
   const receiptNo = clean(input?.receiptNo) || 'PR-' + receiptId.slice(0,8).toUpperCase();
-  const date = clean(input?.date);
+  const date = clean(input?.date), invoiceNo=clean(input?.invoiceNo), invoiceDate=clean(input?.invoiceDate), invoiceAmount=Number(input?.invoiceAmount||0);
   const received = input?.lines;
   if (!isValidJalaliDate(date) || !Array.isArray(received) || !received.length) fail('تاریخ و اقلام رسید خرید معتبر نیستند.');
+  if((invoiceNo||invoiceDate)&&(!invoiceNo||!isValidJalaliDate(invoiceDate)))fail('برای ثبت فاکتور خرید، شماره فاکتور و تاریخ شمسی معتبر را با هم وارد کنید.');
+  if(!Number.isSafeInteger(invoiceAmount)||invoiceAmount<0)fail('مبلغ فاکتور باید عدد صحیح ریال و نامنفی باشد.');
   const result = db.transaction(() => {
     const order = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(id);
     if (!order) fail('سفارش خرید پیدا نشد.',404);
     const previousReceipt=db.prepare('SELECT * FROM purchase_receipts WHERE id=? OR receipt_no=?').get(receiptId,receiptNo);
     if(previousReceipt){
-      if(previousReceipt.order_id!==id||previousReceipt.receipt_no!==receiptNo||previousReceipt.receipt_date!==date)
+      if(previousReceipt.order_id!==id||previousReceipt.receipt_no!==receiptNo||previousReceipt.receipt_date!==date||previousReceipt.invoice_no!==invoiceNo||previousReceipt.invoice_date!==invoiceDate||Number(previousReceipt.invoice_amount)!==invoiceAmount)
         fail('شناسه یا شماره رسید قبلاً برای سند دیگری استفاده شده است.',409);
       return {receiptId,receiptNo,transaction:{id:previousReceipt.transaction_id,duplicate:true},status:order.status,duplicate:true};
     }
@@ -163,15 +176,15 @@ export function receivePurchaseOrder(db, id, input, actorId) {
       updates.push({id:line.id,quantity});
     }
     const transaction = createStockTransaction(db,{sourceType:'purchase_receipt',sourceId:receiptId,documentNo:receiptNo,date,note:'رسید خرید سفارش '+order.number,lines:movements},actorId);
-    db.prepare('INSERT INTO purchase_receipts(id,order_id,receipt_no,receipt_date,transaction_id,created_by) VALUES(?,?,?,?,?,?)')
-      .run(receiptId,id,receiptNo,date,transaction.id,actorId);
+    db.prepare('INSERT INTO purchase_receipts(id,order_id,receipt_no,receipt_date,invoice_no,invoice_date,invoice_amount,transaction_id,created_by) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(receiptId,id,receiptNo,date,invoiceNo,invoiceDate,invoiceAmount,transaction.id,actorId);
     const updateLine = db.prepare('UPDATE purchase_order_lines SET received_quantity=received_quantity+? WHERE id=?');
     const addReceiptLine = db.prepare('INSERT INTO purchase_receipt_lines(id,receipt_id,order_line_id,quantity) VALUES(?,?,?,?)');
     for (const line of updates) { updateLine.run(line.quantity,line.id); addReceiptLine.run(randomUUID(),receiptId,line.id,line.quantity); }
     const remaining = db.prepare('SELECT COUNT(*) AS n FROM purchase_order_lines WHERE order_id=? AND received_quantity<quantity-0.0000001').get(id).n;
     const status = remaining ? 'partially_received' : 'received';
     db.prepare('UPDATE purchase_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(status,id);
-    return { receiptId,receiptNo,transaction,status };
+    return { receiptId,receiptNo,invoiceNo,invoiceDate,invoiceAmount,transaction,status };
   });
   return result();
 }
