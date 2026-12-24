@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
-const backupDir = path.join(dataDir, 'backups');
+const backupDir = path.resolve(process.env.BACKUP_DIR || path.join(dataDir, 'backups'));
 const target = path.join(dataDir, 'mine-inventory.sqlite');
 const supplied = process.argv[2];
 if (!supplied) {
