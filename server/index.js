@@ -271,7 +271,7 @@ app.get('/api/data/:module', auth, (req, res, next) => {
 app.post('/api/data/:module', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
   if (req.params.module === 'app-state' && req.user.role !== 'manager') return res.status(403).json({ error: 'ایجاد مخزن اصلی اطلاعات فقط در اختیار مدیر معدن است.' });
-  permit(req.params.module,'create')(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
+  permit(req.params.module,'create')(req,res,() => validateStockDocumentWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const id = String(req.body.id || randomUUID());
@@ -280,7 +280,7 @@ app.post('/api/data/:module', auth, (req, res, next) => {
       .run(id,req.params.module,JSON.stringify(data),req.user.id,req.user.id);
     audit(req.user,'create',req.params.module,id);
     res.status(201).json({ id, ...data });
-  }));
+  })));
 });
 app.put('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
