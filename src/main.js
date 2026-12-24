@@ -324,14 +324,14 @@ function renderStocktake(view='overview'){
 }
 document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-count-view]');if(tab){event.preventDefault();renderStocktake(tab.dataset.countView);}
- const start=event.target.closest('[data-count-start]');if(start){
+ const start=event.target.closest('[data-count-start]');if(start){(async()=>{
   const store=document.querySelector('#count-store')?.value,date=document.querySelector('#count-date')?.value.trim(),person=document.querySelector('#count-person')?.value.trim();
   if(!store||!date||!person){alert('انبار، تاریخ و مسئول شمارش را تکمیل کنید.');return;}
   const id='st-'+Date.now(),no='ST-'+String(new Date().getFullYear())+'-'+String(stocktakeState.sessions.length+1).padStart(4,'0');
   const lines=masterState.items.map(item=>({sessionNo:no,code:item.code,name:item.name,unit:item.unit,book:Number(item.stockByStore?.[store]||0),actual:null,applied:false,itemCode:item.code}));
   const session={id,no,store,date,person,desc:document.querySelector('#count-desc')?.value.trim()||'',attachments:await uploadInventoryAttachments('#count-attachments'),status:'در حال شمارش',lines,approver:'',approvalReason:''};
   stocktakeState.sessions.push(session);stocktakeState.activeId=id;renderStocktake('entry');
- }
+ })().catch(error=>alert('ایجاد برگه انبارگردانی انجام نشد: '+error.message));}
  const open=event.target.closest('[data-count-open]');if(open){stocktakeState.activeId=open.dataset.countOpen;renderStocktake('entry');}
  const save=event.target.closest('[data-count-save-lines]');if(save&&activeStocktake()){const x=activeStocktake();document.querySelectorAll('[data-count-actual]').forEach(input=>{const i=Number(input.dataset.countActual),v=input.value.trim();if(v!==''&&Number.isFinite(Number(v))&&Number(v)>=0)x.lines[i].actual=Number(v);});x.status='شمارش ثبت شده';renderStocktake('review');}
  const approve=event.target.closest('[data-count-approve]');if(approve){(async()=>{
