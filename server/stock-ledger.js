@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 function normalizeQuantity(value) {
   const digits = String(value ?? '').replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g, '').trim();
