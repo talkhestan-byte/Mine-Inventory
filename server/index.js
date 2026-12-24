@@ -606,8 +606,10 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
     const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
     const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
     const session=(snapshot.stocktakeState?.sessions||[]).find(item=>String(item.id)===String(req.body.sourceId));
-    if(!session||session.status==='اصلاح‌شده'||String(session.no||'')!==String(req.body.documentNo||'')||String(session.date||'')!==String(req.body.date||''))
+    const alreadyPosted=Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get('stocktake',String(req.body.sourceId)));
+    if(!session||(session.status==='اصلاح‌شده'&&!alreadyPosted)||String(session.no||'')!==String(req.body.documentNo||'')||String(session.date||'')!==String(req.body.date||''))
       return res.status(409).json({error:'برگه انبارگردانی معتبر یا در وضعیت قابل اعمال نیست.'});
+    if(!alreadyPosted){
     const balances=getStockBalances(db);
     const expected=(session.lines||[]).filter(line=>!line.applied&&line.actual!==null&&line.actual!==undefined).flatMap(line=>{
       const current=Number(balances.find(item=>item.itemCode===line.itemCode&&item.warehouse===session.store)?.balance||0);
@@ -622,6 +624,7 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
         String(candidate.direction).toUpperCase()===line.direction&&Math.abs(Number(candidate.quantity)-line.quantity)<1e-8;
     });
     if(!matches)return res.status(409).json({error:'مقادیر اصلاح انبارگردانی با اختلاف واقعی دفتر گردش مطابقت ندارند.'});
+    }
   }
   if(['receipt','issue','transfer'].includes(req.body.sourceType)){
     const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
@@ -632,7 +635,9 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
     if(!doc)return res.status(409).json({error:'سند مرجع برای ثبت گردش در سامانه پیدا نشد.'});
     if(type!=='transfer'&&req.user.role!=='manager')return res.status(403).json({error:'ثبت گردش رسید و حواله فقط پس از تأیید مدیر معدن مجاز است.'});
     const expectedStatus=type==='transfer'?'dispatched':'در انتظار تأیید';
-    if(doc.status!==expectedStatus)return res.status(409).json({error:'وضعیت سند برای ثبت این گردش معتبر نیست.'});
+    const targetStatus=type==='receipt'?'تأیید شده':type==='issue'?'آماده تحویل':'completed';
+    const alreadyPosted=Boolean(db.prepare('SELECT 1 FROM stock_transactions WHERE source_type=? AND source_id=?').get(type,String(req.body.sourceId)));
+    if(doc.status!==expectedStatus&&!(alreadyPosted&&doc.status===targetStatus))return res.status(409).json({error:'وضعیت سند برای ثبت این گردش معتبر نیست.'});
     if(String(doc.no||'')!==String(req.body.documentNo||'')||String(doc.date||'')!==String(req.body.date||''))return res.status(409).json({error:'شماره یا تاریخ تراکنش با سند مرجع مطابقت ندارد.'});
     const expected=type==='transfer'?(doc.lines||[]).flatMap(line=>[
       {itemCode:line.code,itemName:line.name,unit:line.unit,warehouse:doc.source,direction:'OUT',quantity:Number(line.qty)},
@@ -646,7 +651,7 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
         String(candidate.direction).toUpperCase()===line.direction&&Math.abs(Number(candidate.quantity)-line.quantity)<1e-8;
     });
     if(!matches)return res.status(409).json({error:'اقلام و مقادیر گردش با سند مرجع مطابقت ندارند.'});
-    if(type==='transfer'){
+    if(type==='transfer'&&!alreadyPosted){
       const lastActor=(doc.history||[]).at(-1)?.user;
       if(lastActor&&(lastActor===req.user.fullName||lastActor===req.user.username))return res.status(403).json({error:'تحویل‌گیرنده مقصد باید با تحویل‌دهنده مبدأ متفاوت باشد.'});
     }
