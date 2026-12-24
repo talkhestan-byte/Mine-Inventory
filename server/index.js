@@ -480,7 +480,7 @@ app.put('/api/users/:id/warehouses', auth, (req,res) => {
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||!db.prepare('SELECT 1 FROM users WHERE id=?').get(id))return res.status(404).json({error:'کاربر پیدا نشد.'});
   const warehouses=req.body?.warehouses;
-  if(!Array.isArray(warehouses)||warehouses.length>100||warehouses.some(x=>typeof x!=='string'||!x.trim()||x.length>150)||new Set(warehouses).size!==warehouses.length)
+  if(!Array.isArray(warehouses)||warehouses.length>warehouseNames.length||warehouses.some(x=>typeof x!=='string'||!warehouseNames.includes(x.trim()))||new Set(warehouses).size!==warehouses.length)
     return res.status(400).json({error:'فهرست انبارهای مجاز نامعتبر است.'});
   const save=db.transaction(()=>{
     db.prepare('DELETE FROM user_warehouse_access WHERE user_id=?').run(id);
