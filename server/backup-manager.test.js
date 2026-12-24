@@ -10,7 +10,7 @@ test('online SQLite backup is readable and listed', async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'mine-inventory-backup-'));
   const db = new Database(':memory:');
   try {
-    db.exec('CREATE TABLE sample(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO sample(value) VALUES("persisted");');
+    db.exec("CREATE TABLE sample(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO sample(value) VALUES('persisted');");
     const result = await createDatabaseBackup(db, temp);
     assert.match(result.filename, /^mine-inventory-[0-9TZ-]+\.sqlite$/);
     const backups = await listDatabaseBackups(temp);
