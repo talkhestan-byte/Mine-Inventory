@@ -10,7 +10,8 @@
     "cap:sync": "npm run build && cap sync",
     "android": "cap open android",
     "server": "node server/index.js",
-    "server:dev": "node --watch server/index.js"
+    "server:dev": "node --watch server/index.js",
+    "test": "node --test server/*.test.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
