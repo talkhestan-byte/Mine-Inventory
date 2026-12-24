@@ -161,8 +161,9 @@ export function createStockTransaction(db, input, actorId) {
   const documentNo = String(input?.documentNo ?? '').trim().slice(0,100);
   const note = String(input?.note ?? '').trim().slice(0,1000);
   const lines = input?.lines;
-  if (!/^[a-z_]{2,40}$/.test(sourceType) || !sourceId || sourceId.length > 120 ||
-      !isValidJalaliDate(movementDate) || !Array.isArray(lines) || lines.length < 1 || lines.length > 500) {
+  if (!['receipt','issue','transfer','stocktake','machine_usage','fuel_usage','opening_balance'].includes(sourceType) ||
+      !sourceId || sourceId.length > 120 || !isValidJalaliDate(movementDate) ||
+      !Array.isArray(lines) || lines.length < 1 || lines.length > 500) {
     const error = new Error('اطلاعات تراکنش انبار معتبر نیست.'); error.status = 400; throw error;
   }
   const normalized = lines.map((line, index) => {
@@ -202,6 +203,12 @@ export function createStockTransaction(db, input, actorId) {
     }
     // Moving-average valuation is chronological. Reject a late posting that would
     // rewrite the historical cost sequence; use a dated reversal/correction workflow instead.
+    if (sourceType === 'opening_balance' &&
+        db.prepare('SELECT 1 FROM stock_transactions LIMIT 1').get()) {
+      const error = new Error('مانده افتتاحیه فقط یک‌بار و پیش از نخستین گردش انبار قابل ثبت است؛ اصلاح موجودی پس از شروع کار باید از مسیر انبارگردانی انجام شود.');
+      error.status = 409;
+      throw error;
+    }
     for (const line of normalized) {
       const latest = db.prepare(`SELECT MAX(t.movement_date) AS latestDate
         FROM stock_movements m JOIN stock_transactions t ON t.id=m.transaction_id
