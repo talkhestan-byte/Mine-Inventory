@@ -47,7 +47,7 @@ export function initializeProcurement(db) {
       item_code TEXT NOT NULL, warehouse TEXT NOT NULL, quantity REAL NOT NULL CHECK(quantity > 0),
       status TEXT NOT NULL CHECK(status IN ('active','released','consumed')),
       created_by INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      closed_by INTEGER, closed_at TEXT,
+      closed_by INTEGER, closed_at TEXT
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_reservations_active_source
       ON stock_reservations(source_type,source_id,item_code,warehouse) WHERE status='active';
