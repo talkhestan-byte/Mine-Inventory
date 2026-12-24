@@ -705,6 +705,133 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   }
 });
 
+function refreshSnapshotLedgerMirror(actor){
+  const row=db.prepare("SELECT data_json,version FROM records WHERE module='app-state' AND id='singleton'").get();
+  if(!row)throw Object.assign(new Error('مخزن اصلی اطلاعات برای همگام‌سازی موجودی موجود نیست.'),{status:409});
+  const data=JSON.parse(row.data_json),snapshot=data.snapshot||{};
+  const balances=getStockBalances(db);
+  const balanceMap=new Map(balances.map(item=>[String(item.itemCode)+'\\u0000'+String(item.warehouse),Number(item.balance)]));
+  for(const item of snapshot.masterState?.items||[])
+    item.stockByStore=Object.fromEntries(warehouseNames.map(warehouse=>[warehouse,balanceMap.get(String(item.code)+'\\u0000'+warehouse)||0]));
+  snapshot.savedAt=new Date().toISOString();
+  data.snapshot=snapshot;
+  syncWarehouseStore(db,snapshot);
+  const updated=db.prepare("UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module='app-state' AND id='singleton' AND version=?")
+    .run(JSON.stringify(data),actor.id,row.version);
+  if(!updated.changes)throw Object.assign(new Error('هم‌زمان اطلاعات مرکزی تغییر کرده است؛ عملیات لغو شد.'),{status:409});
+  return row.version+1;
+}
+
+app.get('/api/procurement/suppliers',auth,(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده تأمین‌کنندگان ندارید.'});
+  res.json(listSuppliers(db));
+});
+app.post('/api/procurement/suppliers',auth,(req,res)=>{
+  if(req.user.role!=='manager')return res.status(403).json({error:'تعریف تأمین‌کننده فقط در اختیار مدیر معدن است.'});
+  try{const supplier=createSupplier(db,req.body||{},req.user.id);audit(req.user,'create_supplier','procurement',supplier.id,supplier.code);res.status(201).json(supplier);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'کد تأمین‌کننده تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.get('/api/procurement/orders',auth,(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده سفارش‌های خرید ندارید.'});
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):warehouseNames;
+  if(!warehouses.length)return res.status(403).json({error:'برای حساب شما انباری مجاز نشده است.'});
+  res.json(listPurchaseOrders(db,warehouses));
+});
+app.get('/api/procurement/orders/:id',auth,(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده سفارش خرید ندارید.'});
+  const order=getPurchaseOrder(db,String(req.params.id));
+  if(!order)return res.status(404).json({error:'سفارش خرید پیدا نشد.'});
+  if(!canUseWarehouse(req.user,order.warehouse))return res.status(403).json({error:'به انبار این سفارش دسترسی ندارید.'});
+  res.json(order);
+});
+app.post('/api/procurement/orders',auth,(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت سفارش خرید برای این نقش مجاز نیست.'});
+  const warehouse=String(req.body?.warehouse||'');
+  if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده برای سفارش خرید دسترسی ندارید.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
+  try{const order=createPurchaseOrder(db,req.body||{},req.user.id,warehouseNames,items);audit(req.user,'create_purchase_order','procurement',order.id,order.number);res.status(201).json(order);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره سفارش یا ترکیب اقلام تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/procurement/orders/:id/approve',auth,(req,res)=>{
+  if(req.user.role!=='manager')return res.status(403).json({error:'تصویب سفارش خرید فقط در اختیار مدیر معدن است.'});
+  try{const order=approvePurchaseOrder(db,String(req.params.id),req.user.id);audit(req.user,'approve_purchase_order','procurement',order.id,order.number);res.json(order);}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/procurement/orders/:id/receive',auth,(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت رسید خرید برای این نقش مجاز نیست.'});
+  const order=getPurchaseOrder(db,String(req.params.id));
+  if(!order)return res.status(404).json({error:'سفارش خرید پیدا نشد.'});
+  if(!canUseWarehouse(req.user,order.warehouse))return res.status(403).json({error:'به انبار این سفارش دسترسی ندارید.'});
+  try{
+    const commit=db.transaction(()=>{
+      const result=receivePurchaseOrder(db,order.id,req.body||{},req.user.id);
+      const snapshotVersion=refreshSnapshotLedgerMirror(req.user);
+      audit(req.user,'receive_purchase_order','procurement',order.id,result.receiptNo);
+      return {...result,snapshotVersion};
+    });
+    res.status(201).json(commit());
+  }catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره رسید خرید تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+
+app.get('/api/stock-reservations',auth,(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده رزروهای موجودی ندارید.'});
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):warehouseNames;
+  if(!warehouses.length)return res.status(403).json({error:'برای حساب شما انباری مجاز نشده است.'});
+  res.json(listStockReservations(db,warehouses));
+});
+app.post('/api/stock-reservations',auth,(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'رزرو موجودی برای این نقش مجاز نیست.'});
+  const warehouse=String(req.body?.warehouse||'');
+  if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده دسترسی ندارید.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
+  if(!items.some(item=>String(item.code)===String(req.body?.itemCode)))return res.status(409).json({error:'کالای رزرو در شناسنامه رسمی معدن وجود ندارد.'});
+  try{const reservation=createStockReservation(db,req.body||{},req.user.id,warehouseNames);audit(req.user,'reserve_stock','stock-reservations',reservation.id,reservation.item_code+' | '+reservation.quantity);res.status(201).json(reservation);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'برای این سند و کالا قبلاً رزرو فعال ثبت شده است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/stock-reservations/:id/release',auth,(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'آزادسازی رزرو برای این نقش مجاز نیست.'});
+  const current=db.prepare('SELECT * FROM stock_reservations WHERE id=?').get(String(req.params.id));
+  if(!current)return res.status(404).json({error:'رزرو موجودی پیدا نشد.'});
+  if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این رزرو دسترسی ندارید.'});
+  try{const row=closeStockReservation(db,current.id,req.user.id,'released');audit(req.user,'release_stock_reservation','stock-reservations',row.id);res.json(row);}
+  catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+
+app.get('/api/stock-returns',auth,(req,res)=>{
+  if(!['manager','accountant','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دسترسی مشاهده برگشت کالا ندارید.'});
+  const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):warehouseNames;
+  if(!warehouses.length)return res.status(403).json({error:'برای حساب شما انباری مجاز نشده است.'});
+  res.json(listStockReturns(db,warehouses));
+});
+app.post('/api/stock-returns',auth,(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت برگشت کالا برای این نقش مجاز نیست.'});
+  const warehouse=String(req.body?.warehouse||'');
+  if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده دسترسی ندارید.'});
+  const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
+  try{const record=createStockReturn(db,req.body||{},req.user.id,warehouseNames,items);audit(req.user,'create_stock_return','stock-returns',record.id,record.return_no);res.status(201).json(record);}
+  catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره برگشت کالا تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+app.post('/api/stock-returns/:id/post',auth,(req,res)=>{
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت نهایی برگشت کالا برای این نقش مجاز نیست.'});
+  const current=getStockReturn(db,String(req.params.id));
+  if(!current)return res.status(404).json({error:'سند برگشت کالا پیدا نشد.'});
+  if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این برگشت کالا دسترسی ندارید.'});
+  try{
+    const commit=db.transaction(()=>{
+      if(current.return_type==='to_supplier')validateUnreservedOutflow(db,current.lines.map(line=>({itemCode:line.item_code,warehouse:current.warehouse,direction:'OUT',quantity:line.quantity})),'return_out',current.id);
+      const result=postStockReturn(db,current.id,req.user.id);
+      if(current.return_type==='to_supplier')consumeReservationsForSource(db,'return_out',current.id,req.user.id);
+      const snapshotVersion=refreshSnapshotLedgerMirror(req.user);
+      audit(req.user,'post_stock_return','stock-returns',current.id,current.return_no);
+      return {...result,snapshotVersion};
+    });
+    res.status(201).json(commit());
+  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
+});
+
 const attachmentDir = path.join(dataDir,'attachments');
 const attachmentTypes = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
 app.post('/api/attachments', auth, (req,res) => {
