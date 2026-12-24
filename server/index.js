@@ -300,7 +300,7 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
 });
 app.delete('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
-  if (req.params.module === 'app-state' && req.user.role !== 'manager') return res.status(403).json({ error: 'حذف مخزن اصلی اطلاعات فقط در اختیار مدیر معدن است.' });
+  if (req.params.module === 'app-state') return res.status(409).json({ error: 'حذف مخزن اصلی اطلاعات مجاز نیست؛ برای حفظ سوابق و دفتر گردش، اطلاعات پایه فقط باید از مسیرهای مدیریتی اصلاح شوند.' });
   permit(req.params.module,'delete')(req,res,() => {
     const result = db.prepare('DELETE FROM records WHERE module=? AND id=?').run(req.params.module,req.params.id);
     if (!result.changes) return res.status(404).json({ error: 'رکورد پیدا نشد.' });
