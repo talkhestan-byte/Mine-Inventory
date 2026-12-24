@@ -752,8 +752,9 @@ app.post('/api/procurement/orders',auth,permit('procurement','create'),(req,res)
   const warehouse=String(req.body?.warehouse||'');
   if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده برای سفارش خرید دسترسی ندارید.'});
   const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
-  const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
-  try{const order=createPurchaseOrder(db,req.body||{},req.user.id,warehouseNames,items);audit(req.user,'create_purchase_order','procurement',order.id,order.number);res.status(201).json(order);}
+  const snapshot=masterRow?JSON.parse(masterRow.data_json).snapshot||{}:{};
+  const items=snapshot.masterState?.items||[], machines=snapshot.machineState?.machines||[];
+  try{const order=createPurchaseOrder(db,req.body||{},req.user.id,warehouseNames,items,machines);audit(req.user,'create_purchase_order','procurement',order.id,order.number);res.status(201).json(order);}
   catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره سفارش یا ترکیب اقلام تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 app.post('/api/procurement/orders/:id/approve',auth,permit('procurement','approve'),(req,res)=>{
@@ -788,8 +789,9 @@ app.post('/api/repairs',auth,permit('repairs','create'),(req,res)=>{
   const warehouse=String(req.body?.warehouse||'');
   if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده برای تعمیرات دسترسی ندارید.'});
   const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
-  const items=masterRow?JSON.parse(masterRow.data_json).snapshot?.masterState?.items||[]:[];
-  try{const row=createRepairOrder(db,req.body||{},req.user.id,warehouseNames,items);audit(req.user,'create_repair_order','repairs',row.id,row.number);res.status(201).json(row);}
+  const snapshot=masterRow?JSON.parse(masterRow.data_json).snapshot||{}:{};
+  const items=snapshot.masterState?.items||[], machines=snapshot.machineState?.machines||[];
+  try{const row=createRepairOrder(db,req.body||{},req.user.id,warehouseNames,items,machines);audit(req.user,'create_repair_order','repairs',row.id,row.number);res.status(201).json(row);}
   catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'شماره درخواست تعمیرات تکراری است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 app.post('/api/repairs/:id/approve',auth,permit('repairs','approve'),(req,res)=>{
