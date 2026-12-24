@@ -114,3 +114,29 @@ test('moving-average valuation follows receipts, issues and inter-warehouse tran
   assert.equal(destination.inventoryValue,750);
   db.close();
 });
+
+test('rejects backdated movements that would invalidate moving-average cost history', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'chron-r2',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:10,unitCost:200}
+  ]},1);
+  assert.throws(()=>createStockTransaction(db,{sourceType:'receipt',sourceId:'chron-r1',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:10,unitCost:100}
+  ]},1),{status:409});
+  assert.equal(getStockBalances(db)[0].balance,10);
+  assert.equal(getStockValuation(db)[0].averageUnitCost,200);
+  db.close();
+});
+
+test('accepts same-day postings and canonicalizes single-digit Jalali dates', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'same-day-1',date:'1405/1/2',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:2,unitCost:100}
+  ]},1);
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'same-day-2',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مرکزی',direction:'IN',quantity:2,unitCost:200}
+  ]},1);
+  assert.equal(getStockBalances(db)[0].balance,4);
+  assert.equal(getStockValuation(db)[0].averageUnitCost,150);
+  db.close();
+});
