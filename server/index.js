@@ -18,6 +18,7 @@ import { collectWorkflowTransitions } from './workflow-audit.js';
 import { defaultRolePermissions, normalizeRolePermissions } from './role-policy.js';
 import { isValidJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
+import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -241,6 +242,18 @@ function validateLedgerSnapshotWrite(req,res,next){
   try{validateSnapshotStockBalances(snapshot,getStockBalances(db));}
   catch(error){return res.status(error.status||409).json({error:error.message});}
   next();
+}
+function scopeAppStateWrite(req,res,next){
+  if(req.params.module!=='app-state'||req.user.role!=='storekeeper')return next();
+  const incoming=req.body?.data?.snapshot;
+  if(!incoming||typeof incoming!=='object')return res.status(400).json({error:'ساختار اطلاعات انبار نامعتبر است.'});
+  const currentRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  if(!currentRow)return res.status(404).json({error:'مخزن اصلی اطلاعات پیدا نشد.'});
+  try{
+    const current=JSON.parse(currentRow.data_json).snapshot||{};
+    req.body.data.snapshot=mergeSnapshotForUser(current,incoming,req.user,assignedWarehouses(req.user.id));
+    next();
+  }catch(error){return res.status(error.status||400).json({error:error.message});}
 }
 function validateAppStateWrite(req,res,next){
   if(req.params.module!=='app-state')return next();
@@ -483,7 +496,15 @@ app.get('/api/data/:module', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
   return permit(req.params.module,'read')(req,res,() => {
     const rows = db.prepare('SELECT id,data_json,created_at,updated_at,version FROM records WHERE module=? ORDER BY updated_at DESC').all(req.params.module);
-    res.json(rows.map(row => ({ id: row.id, ...JSON.parse(row.data_json), _createdAt: row.created_at, _updatedAt: row.updated_at, _version: row.version })));
+    const warehouses=req.user.role==='storekeeper'?assignedWarehouses(req.user.id):undefined;
+    try{
+      res.json(rows.map(row => {
+        const data=JSON.parse(row.data_json);
+        if(req.params.module==='app-state'&&req.user.role==='storekeeper'&&data.snapshot)
+          data.snapshot=projectSnapshotForUser(data.snapshot,req.user,warehouses);
+        return { id: row.id, ...data, _createdAt: row.created_at, _updatedAt: row.updated_at, _version: row.version };
+      }));
+    }catch(error){return res.status(error.status||400).json({error:error.message});}
   });
 });
 app.post('/api/data/:module', auth, (req, res, next) => {
@@ -502,7 +523,7 @@ app.post('/api/data/:module', auth, (req, res, next) => {
 });
 app.put('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
-  permit(req.params.module,'update')(req,res,() => validateAppStateWrite(req,res,() => validateStockDocumentWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
+  permit(req.params.module,'update')(req,res,() => scopeAppStateWrite(req,res,() => validateAppStateWrite(req,res,() => validateStockDocumentWrite(req,res,() => validateLedgerSnapshotWrite(req,res,() => {
     const data = req.body?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return res.status(400).json({ error: 'ساختار اطلاعات نامعتبر است.' });
     const current = db.prepare('SELECT version,data_json FROM records WHERE module=? AND id=?').get(req.params.module,req.params.id);
@@ -521,7 +542,7 @@ app.put('/api/data/:module/:id', auth, (req, res, next) => {
       }
     }
     res.json({ id:req.params.id, ...data, _version:current.version+1 });
-  }))));
+  })))));
 });
 app.delete('/api/data/:module/:id', auth, (req, res, next) => {
   if (!modules.includes(req.params.module)) return res.status(404).json({ error: 'بخش موردنظر پیدا نشد.' });
