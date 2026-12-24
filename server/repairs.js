@@ -10,7 +10,7 @@ export function initializeRepairs(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS repair_orders (
       id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, warehouse TEXT NOT NULL,
-      request_date TEXT NOT NULL, asset_name TEXT NOT NULL DEFAULT '',
+      request_date TEXT NOT NULL, asset_name TEXT NOT NULL DEFAULT '', machine_id TEXT NOT NULL DEFAULT '',
       fault_description TEXT NOT NULL, workshop_name TEXT NOT NULL DEFAULT '',
       workshop_contact TEXT NOT NULL DEFAULT '', workshop_phone TEXT NOT NULL DEFAULT '',
       requester_name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
@@ -44,6 +44,8 @@ export function initializeRepairs(db) {
       note TEXT NOT NULL DEFAULT ''
     );
   `);
+  const orderColumns=new Set(db.prepare('PRAGMA table_info(repair_orders)').all().map(column=>column.name));
+  if(!orderColumns.has('machine_id'))db.exec("ALTER TABLE repair_orders ADD COLUMN machine_id TEXT NOT NULL DEFAULT ''");
   const receiptColumns = new Set(db.prepare('PRAGMA table_info(repair_receipts)').all().map(column => column.name));
   for (const [name, definition] of [
     ['invoice_no', "TEXT NOT NULL DEFAULT ''"], ['invoice_date', "TEXT NOT NULL DEFAULT ''"],
@@ -88,10 +90,11 @@ export function listRepairOrders(db, warehouses) {
   return db.prepare('SELECT id FROM repair_orders WHERE warehouse IN ('+warehouses.map(()=>'?').join(',')+') ORDER BY created_at DESC').all(...warehouses).map(x=>getRepairOrder(db,x.id));
 }
 
-export function createRepairOrder(db, input, actorId, warehouseNames, masterItems) {
+export function createRepairOrder(db, input, actorId, warehouseNames, masterItems, machines = []) {
   const warehouse=clean(input?.warehouse,150), date=clean(input?.date,20);
   const fault=clean(input?.faultDescription,2000), requester=clean(input?.requesterName,160);
-  const lines=input?.lines;
+  const lines=input?.lines, machineId=clean(input?.machineId,120), machine=machineId?machines.find(x=>String(x.id)===machineId):null;
+  if(machineId&&!machine)fail('دستگاه انتخاب‌شده برای پرونده تعمیرات معتبر نیست.');
   if(!warehouseNames.includes(warehouse)||!isValidJalaliDate(date)||!fault||!requester||!Array.isArray(lines)||!lines.length||lines.length>100)
     fail('انبار، تاریخ شمسی، شرح خرابی، نام درخواست‌کننده و حداقل یک قلم کالا الزامی است.');
   const normalized=lines.map(line=>{
@@ -102,8 +105,8 @@ export function createRepairOrder(db, input, actorId, warehouseNames, masterItem
   if(new Set(normalized.map(x=>x.itemCode)).size!==normalized.length)fail('هر کالا را فقط یک‌بار در سند تعمیرات وارد کنید.');
   const id=randomUUID(), number=clean(input?.number,100)||'RP-'+id.slice(0,8).toUpperCase();
   db.transaction(()=>{
-    db.prepare(`INSERT INTO repair_orders(id,number,warehouse,request_date,asset_name,fault_description,workshop_name,workshop_contact,workshop_phone,requester_name,note,status,created_by)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending_approval',?)`).run(id,number,warehouse,date,clean(input.assetName,160),fault,clean(input.workshopName,200),clean(input.workshopContact,160),clean(input.workshopPhone,50),requester,clean(input.note,1000),actorId);
+    db.prepare(`INSERT INTO repair_orders(id,number,warehouse,request_date,asset_name,machine_id,fault_description,workshop_name,workshop_contact,workshop_phone,requester_name,note,status,created_by)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending_approval',?)`).run(id,number,warehouse,date,clean(input.assetName,160)||machine?.name||'',machineId,fault,clean(input.workshopName,200),clean(input.workshopContact,160),clean(input.workshopPhone,50),requester,clean(input.note,1000),actorId);
     const add=db.prepare('INSERT INTO repair_order_lines(id,repair_id,item_code,item_name,unit,quantity,note) VALUES(?,?,?,?,?,?,?)');
     for(const line of normalized)add.run(line.id,id,line.itemCode,line.itemName,line.unit,line.quantity,line.note);
   })();
