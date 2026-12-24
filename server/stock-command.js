@@ -63,6 +63,11 @@ export function applyStockCommandToSnapshot(snapshot, input, actor) {
     const record = input.record;
     if (!record || String(record.id || '') !== sourceId || !String(record.store || '') || !String(record.itemCode || ''))
       fail('اطلاعات سند مصرف ماشین‌آلات برای ثبت اتمیک کامل نیست.', 400);
+    const line = Array.isArray(input.lines) && input.lines.length === 1 ? input.lines[0] : null;
+    if (!line || String(line.itemCode) !== String(record.itemCode) || String(line.itemName) !== String(record.itemName) ||
+        String(line.unit) !== String(record.unit) || String(line.warehouse) !== String(record.store) ||
+        String(line.direction).toUpperCase() !== 'OUT' || Math.abs(Number(line.quantity) - Number(record.qty)) > 1e-8)
+      fail('ردیف خروج دفتر موجودی با سند مصرف ماشین‌آلات مطابقت ندارد.');
     snapshot.machineState ||= { machines: [], usage: [] };
     snapshot.machineState.usage ||= [];
     const existing = findById(snapshot.machineState.usage, sourceId);
@@ -77,6 +82,11 @@ export function applyStockCommandToSnapshot(snapshot, input, actor) {
     if (!record || String(record.id || '') !== sourceId || !usageRecord || String(usageRecord.id || '') !== sourceId ||
         !String(record.store || '') || !String(record.itemCode || ''))
       fail('اطلاعات سند تحویل سوخت و روغن برای ثبت اتمیک کامل نیست.', 400);
+    const line = Array.isArray(input.lines) && input.lines.length === 1 ? input.lines[0] : null;
+    if (!line || String(line.itemCode) !== String(record.itemCode) || String(line.itemName) !== String(record.itemName) ||
+        String(line.unit) !== String(record.unit) || String(line.warehouse) !== String(record.store) ||
+        String(line.direction).toUpperCase() !== 'OUT' || Math.abs(Number(line.quantity) - Number(record.qty)) > 1e-8)
+      fail('ردیف خروج دفتر موجودی با سند تحویل سوخت و روغن مطابقت ندارد.');
     snapshot.fuelOilState ||= { records: [] };
     snapshot.fuelOilState.records ||= [];
     snapshot.machineState ||= { machines: [], usage: [] };
