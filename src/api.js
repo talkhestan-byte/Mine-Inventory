@@ -28,5 +28,8 @@ export const api = {
   create: (module, id, data) => request('/data/' + encodeURIComponent(module), { method: 'POST', body: JSON.stringify({ id, data }) }),
   update: (module, id, data, expectedVersion) => request('/data/' + encodeURIComponent(module) + '/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ data, ...(Number.isInteger(expectedVersion) ? { expectedVersion } : {}) }) }),
   remove: (module, id) => request('/data/' + encodeURIComponent(module) + '/' + encodeURIComponent(id), { method: 'DELETE' }),
+  stockBalances: filters => request('/stock-ledger/balances' + (filters ? '?' + new URLSearchParams(filters) : '')),
+  stockMovements: filters => request('/stock-ledger/movements' + (filters ? '?' + new URLSearchParams(filters) : '')),
+  postStockTransaction: data => request('/stock-ledger/transactions', { method:'POST', body:JSON.stringify(data) }),
   audit: () => request('/audit')
 };
