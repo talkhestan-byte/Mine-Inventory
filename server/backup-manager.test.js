@@ -19,7 +19,7 @@ test('online SQLite backup is readable and listed', async () => {
     const backups = await listDatabaseBackups(temp);
     assert.equal(backups.length, 1);
     assert.equal(backups[0].attachmentsIncluded,true);
-    const attachmentCopy=path.join(temp,result.filename.replace(/\\.sqlite$/,'-attachments'),'sample.txt');
+    const attachmentCopy=path.join(temp,result.filename.replace(/\.sqlite$/,'-attachments'),'sample.txt');
     assert.equal(await fs.readFile(attachmentCopy,'utf8'),'attachment-data');
     const copy = new Database(path.join(temp, result.filename), { readonly: true, fileMustExist: true });
     try { assert.equal(copy.prepare('SELECT value FROM sample').get().value, 'persisted'); }
