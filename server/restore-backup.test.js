@@ -53,7 +53,7 @@ test('restore refuses a missing attachment archive without changing live data', 
   try {
     assert.throws(() => restoreDatabaseBackup({ supplied: filename, backupDir, dataDir }), /Attachment backup is missing/);
     assert.equal(readDb(path.join(dataDir, 'mine-inventory.sqlite')), 'keep-me');
-    assert.equal(fs.readFileSync(path.join(dataDir, 'attachments'), 'utf8').length, 0);
+    assert.deepEqual(await fsp.readdir(path.join(dataDir, 'attachments')), []);
   } finally { await fsp.rm(root, { recursive: true, force: true }); }
 });
 
