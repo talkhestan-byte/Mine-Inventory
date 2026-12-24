@@ -365,11 +365,16 @@ function reportEvents(){
  for(const s of stocktakeState.sessions||[]) for(const l of s.lines||[]) if(l.applied) events.push({date:s.date,store:s.store,code:l.itemCode||l.code,name:l.name,unit:l.unit,qty:Math.abs(Number(l.actual)-Number(l.book))||0,direction:Number(l.actual)>=Number(l.book)?'ورود':'خروج',kind:'اصلاح انبارگردانی',doc:s.no,party:s.approver||''});
  return events;
 }
+async function loadAllCentralLedgerMovements(){
+ const all=[];let offset=0,batch=[];
+ do{batch=await api.stockMovements({limit:10000,offset});all.push(...batch);offset+=batch.length;}while(batch.length===10000);
+ return all;
+}
 function renderInventoryReports(view='overview'){
  const items=masterState.items||[],events=reportEvents();
  if(centralServerMode&&!window.__centralLedgerLoaded&&!window.__centralLedgerLoading){
   window.__centralLedgerLoading=true;
-  Promise.all([api.stockMovements({limit:1000}),api.stockBalances(),api.stockValuation()]).then(([movements,balances,valuation])=>{
+  Promise.all([loadAllCentralLedgerMovements(),api.stockBalances(),api.stockValuation()]).then(([movements,balances,valuation])=>{
    window.__centralLedgerEvents=movements.map(m=>({date:m.date,store:m.warehouse,code:m.itemCode,name:m.itemName,unit:m.unit,qty:Number(m.quantity)||0,direction:m.direction==='IN'?'ورود':'خروج',kind:({receipt:'رسید',issue:'حواله',transfer:'انتقال',stocktake:'اصلاح انبارگردانی',machine_usage:'مصرف ماشین‌آلات',fuel_usage:'تحویل سوخت و روغن',opening_balance:'مانده افتتاحیه',reversal:'سند اصلاحی'})[m.sourceType]||m.sourceType,doc:m.documentNo||m.sourceId,party:m.transactionNote||m.note||''}));
    window.__centralLedgerBalances=balances;window.__centralLedgerValuation=valuation;window.__centralLedgerLoaded=true;window.__centralLedgerLoading=false;
    renderInventoryReports(view);
