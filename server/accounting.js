@@ -75,7 +75,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
   app.post('/api/accounting/parties',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
     const p=req.body||{};if(!p.name?.trim()||!['customer','supplier','both','employee','other'].includes(p.kind))return res.status(400).json({error:'نوع و نام طرف حساب الزامی است.'});
-    const id=String(p.id||randomUUID());const debit=Number(p.openingDebit||0),credit=Number(p.openingCredit||0);
+    const id=String(p.id||randomUUID());const debit=0,credit=0;
     if(!Number.isSafeInteger(debit)||!Number.isSafeInteger(credit)||debit<0||credit<0||debit&&credit)return res.status(400).json({error:'مانده افتتاحیه باید عدد صحیح ریالی و فقط در یک سمت باشد.'});
     db.prepare('INSERT INTO acc_parties(id,kind,name,national_id,phone,opening_debit,opening_credit) VALUES(?,?,?,?,?,?,?)').run(id,p.kind,p.name.trim(),String(p.nationalId||''),String(p.phone||''),debit,credit);
     audit(req.user,'create','accounting-parties',id,p.name);res.status(201).json({id,...p});
@@ -83,7 +83,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate}){
   app.post('/api/accounting/cash-accounts',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
     const p=req.body||{};if(!p.title?.trim()||!['cash','bank'].includes(p.kind))return res.status(400).json({error:'نوع و عنوان صندوق/بانک الزامی است.'});
-    const balance=Number(p.openingBalance||0);if(!Number.isSafeInteger(balance))return res.status(400).json({error:'مانده افتتاحیه باید عدد صحیح ریالی باشد.'});
+    const balance=0;
     const id=String(p.id||crypto.randomUUID());db.prepare('INSERT INTO acc_cash_accounts(id,kind,title,bank_name,account_number,opening_balance) VALUES(?,?,?,?,?,?)').run(id,p.kind,p.title.trim(),String(p.bankName||''),String(p.accountNumber||''),balance);
     audit(req.user,'create','accounting-cash-accounts',id,p.title);res.status(201).json({id,...p});
   });
