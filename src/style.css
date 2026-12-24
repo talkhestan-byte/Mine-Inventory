@@ -51,7 +51,7 @@
 /* Balanced masthead: centered gold mountain artwork, metadata left, profile right. */
 .topbar{
   display:grid!important;
-  grid-template-columns:minmax(0,1fr) minmax(320px,44%) minmax(0,1fr)!important;
+  grid-template-columns:minmax(0,1fr) minmax(0,58%) minmax(0,1fr)!important;
   grid-template-areas:"meta brand profile"!important;
   align-items:center!important;
   gap:14px!important;
@@ -66,11 +66,11 @@
 .header-meta .bell{width:58px;height:58px;border:0;flex:none}
 .header-meta .bell i{right:7px;top:3px}
 .brand{grid-area:brand!important;margin:0!important;width:100%!important;height:104px!important;display:flex!important;align-items:center!important;justify-content:center!important;min-width:0!important}
-.brand img{width:100%;height:100%;object-fit:contain;object-position:center center;display:block}
+.brand img{width:100%;height:100%;object-fit:fill;object-position:center center;display:block;filter:none!important;image-rendering:auto}
 .profile{grid-area:profile;justify-self:end;width:auto;min-width:190px;height:68px;border-left:0;border-right:1px solid #6b5425;padding:0 16px 0 0;flex-direction:row-reverse;text-align:right}
 .profile>span{margin-right:0;margin-left:auto}
 @media(max-width:700px){
- .topbar{height:88px!important;padding:5px 8px!important;grid-template-columns:minmax(0,1fr) minmax(0,54%) minmax(0,1fr)!important;gap:3px!important}
+ .topbar{height:88px!important;padding:5px 8px!important;grid-template-columns:minmax(0,1fr) minmax(0,58%) minmax(0,1fr)!important;gap:3px!important}
  .brand{height:78px!important;width:100%!important}
  .brand img{height:76px!important}
  .profile{min-width:0;width:auto;height:56px;padding:0 4px 0 0;gap:5px}
