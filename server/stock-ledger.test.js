@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances } from './stock-ledger.js';
+import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, getStockValuation } from './stock-ledger.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 
 function setup() {
@@ -67,4 +67,34 @@ test('rejects direct snapshot stock edits that do not match the central ledger',
   assert.equal(validateSnapshotStockBalances({masterState:{items:[{code:'A',stockByStore:{'انبار مرکزی':7}}]}},ledger),true);
   assert.throws(()=>validateSnapshotStockBalances({masterState:{items:[{code:'A',stockByStore:{'انبار مرکزی':8}}]}},ledger),{status:409});
   assert.throws(()=>validateSnapshotStockBalances({masterState:{items:[]}},ledger),{status:409});
+});
+
+test('moving-average valuation follows receipts, issues and inter-warehouse transfers', () => {
+  const db = setup();
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'cost-r1',date:'1405/01/01',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مبدأ',direction:'IN',quantity:10,unitCost:100}
+  ]},1);
+  createStockTransaction(db,{sourceType:'receipt',sourceId:'cost-r2',date:'1405/01/02',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مبدأ',direction:'IN',quantity:10,unitCost:200}
+  ]},1);
+  const issue={sourceType:'issue',sourceId:'cost-i1',date:'1405/01/03',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مبدأ',direction:'OUT',quantity:5}
+  ]};
+  createStockTransaction(db,issue,1);
+  assert.equal(db.prepare("SELECT unit_cost FROM stock_movements WHERE transaction_id=(SELECT id FROM stock_transactions WHERE source_id='cost-i1')").get().unit_cost,150);
+  assert.equal(createStockTransaction(db,issue,1).duplicate,true);
+  createStockTransaction(db,{sourceType:'transfer',sourceId:'cost-t1',date:'1405/01/04',lines:[
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مبدأ',direction:'OUT',quantity:5},
+    {itemCode:'A',itemName:'فیلتر',unit:'عدد',warehouse:'انبار مقصد',direction:'IN',quantity:5}
+  ]},1);
+  const values=getStockValuation(db);
+  const source=values.find(x=>x.warehouse==='انبار مبدأ');
+  const destination=values.find(x=>x.warehouse==='انبار مقصد');
+  assert.equal(source.balance,10);
+  assert.equal(source.averageUnitCost,150);
+  assert.equal(source.inventoryValue,1500);
+  assert.equal(destination.balance,5);
+  assert.equal(destination.averageUnitCost,150);
+  assert.equal(destination.inventoryValue,750);
+  db.close();
 });
