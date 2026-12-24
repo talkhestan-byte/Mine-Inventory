@@ -94,7 +94,7 @@ export function createRepairOrder(db, input, actorId, warehouseNames, masterItem
   const warehouse=clean(input?.warehouse,150), date=clean(input?.date,20);
   const fault=clean(input?.faultDescription,2000), requester=clean(input?.requesterName,160);
   const lines=input?.lines, machineId=clean(input?.machineId,120), machine=machineId?machines.find(x=>String(x.id)===machineId):null;
-  if(machineId&&!machine)fail('دستگاه انتخاب‌شده برای پرونده تعمیرات معتبر نیست.');
+  if(!machineId||!machine)fail('انتخاب دستگاه از شناسنامه ماشین‌آلات برای ثبت پرونده تعمیرات الزامی است.');
   if(!warehouseNames.includes(warehouse)||!isValidJalaliDate(date)||!fault||!requester||!Array.isArray(lines)||!lines.length||lines.length>100)
     fail('انبار، تاریخ شمسی، شرح خرابی، نام درخواست‌کننده و حداقل یک قلم کالا الزامی است.');
   const normalized=lines.map(line=>{
