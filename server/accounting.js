@@ -140,6 +140,34 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
     })();
     if(result.error)return res.status(409).json({error:result.error});audit(req.user,'post','accounting-journals',req.params.id);res.json({ok:true,status:'posted'});
   });
+  // A posted journal is never edited or deleted. Reversal is a separate, auditable posted journal.
+  app.post('/api/accounting/journals/:id/reverse',auth,(req,res)=>{
+    if(req.user.role!=='manager')return res.status(403).json({error:'برگشت سند قطعی فقط با تأیید مدیر معدن مجاز است.'});
+    const p=req.body||{},number=String(p.number||'').trim(),entryDate=normalizeJalaliDate(p.entryDate);
+    if(!number||!isValidJalaliDate(entryDate))return res.status(400).json({error:'شماره سند برگشت و تاریخ شمسی معتبر الزامی است.'});
+    let created;
+    try{
+      created=db.transaction(()=>{
+        const original=db.prepare("SELECT * FROM acc_journals WHERE id=?").get(req.params.id);
+        if(!original||original.status!=='posted')throw Object.assign(new Error('فقط سند قطعی و قابل برگشت است.'),{status:409});
+        if(db.prepare("SELECT 1 FROM acc_journals WHERE source_module='journal-reversal' AND source_id=?").get(original.id))throw Object.assign(new Error('برای این سند قبلاً برگشت ثبت شده است.'),{status:409});
+        const period=db.prepare("SELECT * FROM acc_fiscal_periods WHERE id=?").get(original.fiscal_period_id);
+        if(!period||period.status!=='open'||entryDate<period.start_date||entryDate>period.end_date)throw Object.assign(new Error('تاریخ برگشت باید در همان دوره مالی باز باشد.'),{status:409});
+        const originalLines=db.prepare('SELECT * FROM acc_journal_lines WHERE journal_id=? ORDER BY line_no').all(original.id);
+        if(originalLines.length<2)throw Object.assign(new Error('سند اصلی ردیف کافی برای برگشت ندارد.'),{status:409});
+        const id=randomUUID();
+        db.prepare("INSERT INTO acc_journals(id,number,fiscal_period_id,entry_date,description,source_module,source_id,created_by,status,posted_by,posted_at) VALUES(?,?,?,?,?,'journal-reversal',?,?, 'posted',?,CURRENT_TIMESTAMP)")
+          .run(id,number,period.id,entryDate,'برگشت سند '+original.number+' - '+String(p.description||'اصلاح سند'),original.id,req.user.id,req.user.id);
+        const insert=db.prepare('INSERT INTO acc_journal_lines(journal_id,line_no,account_code,party_id,cash_account_id,description,debit,credit) VALUES(?,?,?,?,?,?,?,?)');
+        originalLines.forEach((line,i)=>insert.run(id,i+1,line.account_code,line.party_id,line.cash_account_id,'برگشت: '+line.description,line.credit,line.debit));
+        db.prepare("UPDATE acc_journals SET status='reversed' WHERE id=? AND status='posted'").run(original.id);
+        return {id,number,originalId:original.id,status:'posted'};
+      })();
+    }catch(error){return res.status(error.status||409).json({error:error.message||'ثبت برگشت سند انجام نشد؛ شماره سند ممکن است تکراری باشد.'});}
+    audit(req.user,'reverse','accounting-journals',created.id,'original='+created.originalId+'; number='+created.number);
+    res.status(201).json(created);
+  });
+
   app.get('/api/accounting/reports/trial-balance',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
     const from=req.query.from?normalizeJalaliDate(req.query.from):'',to=req.query.to?normalizeJalaliDate(req.query.to):'';if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ شمسی نامعتبر است.'});
@@ -213,7 +241,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
       debit+=d;credit+=cr;clean.push({accountCode:code,debit:d,credit:cr,partyId:l.partyId||null,cashAccountId:l.cashAccountId||null,description:String(l.description||'مانده اول دوره')});
     }
     if(!Number.isSafeInteger(debit)||!Number.isSafeInteger(credit)||debit+credit===0)return res.status(400).json({error:'جمع مانده‌های افتتاحیه معتبر نیست.'});
-    if(debit>credit)clean.push({accountCode:'32',debit:0,credit:debit-credit,description:'طرف مقابل سند افتتاحیه'});
+    const openingEquity=db.prepare("SELECT code FROM acc_accounts WHERE code='32' AND account_type='equity' AND active=1").get();if(debit!==credit&&!openingEquity)return res.status(409).json({error:'حساب ۳۲ سود و زیان انباشته در کدینگ فعال نیست؛ ابتدا کدینگ را اصلاح کنید.'});\n     if(debit>credit)clean.push({accountCode:'32',debit:0,credit:debit-credit,description:'طرف مقابل سند افتتاحیه'});
     if(credit>debit)clean.push({accountCode:'32',debit:credit-debit,credit:0,description:'طرف مقابل سند افتتاحیه'});
     const id=randomUUID(),number='OPEN-'+period.id;
     try{
