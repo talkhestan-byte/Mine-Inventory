@@ -583,7 +583,7 @@ app.get('/api/backups', auth, (req,res) => {
 app.post('/api/backups', auth, async (req,res) => {
   if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند پشتیبان تهیه کند.'});
   try {
-    const backup=await createDatabaseBackup(db,backupDir,{keep:14});
+    const backup=await createDatabaseBackup(db,backupDir,{keep:14,attachmentsDir});
     audit(req.user,'create_backup','settings',backup.filename, String(backup.size));
     res.status(201).json(backup);
   } catch(error) {
@@ -648,7 +648,7 @@ app.listen(PORT,HOST,() => {
     if (backupRunning) return;
     backupRunning = true;
     try {
-      const result = await createDatabaseBackup(db, backupDir, { keep: 14 });
+      const result = await createDatabaseBackup(db, backupDir, { keep: 14, attachmentsDir });
       audit(null, 'automatic_backup', 'settings', result.filename, String(result.size));
       console.log('Automatic database backup created:', result.filename);
     } catch (error) {
