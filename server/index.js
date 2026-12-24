@@ -15,6 +15,7 @@ import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 import { validateStockDocumentTransitions } from './stock-document-guard.js';
 import { collectWorkflowTransitions } from './workflow-audit.js';
 import { defaultRolePermissions, normalizeRolePermissions } from './role-policy.js';
+import { isValidJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
