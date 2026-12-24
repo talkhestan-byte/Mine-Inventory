@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" role="img" aria-labelledby="t d">
+<title id="t">تعاونی و معدنی زرین ماسه</title><desc id="d">نشان کوهستان طلایی معدن زرین ماسه</desc>
+<defs>
+ <linearGradient id="gold" x1="0" y1="0" x2="0.15" y2="1"><stop stop-color="#fff3b0"/><stop offset=".28" stop-color="#f6d46b"/><stop offset=".62" stop-color="#c58b22"/><stop offset="1" stop-color="#70420b"/></linearGradient>
+ <linearGradient id="dark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1b1a14"/><stop offset="1" stop-color="#050505"/></linearGradient>
+ <filter id="shadow" x="-20%" y="-30%" width="140%" height="170%"><feGaussianBlur stdDeviation="4"/></filter>
+</defs>
+<rect width="1200" height="260" rx="18" fill="url(#dark)"/>
+<path d="M75 186 L215 75 292 130 430 35 555 150 650 70 760 166 850 112 1000 190" fill="none" stroke="#4c3511" stroke-width="24" opacity=".65" filter="url(#shadow)"/>
+<path d="M80 184 L215 72 292 126 430 28 555 146 650 66 760 160 850 108 1000 184 L1000 205 L80 205Z" fill="url(#gold)" stroke="#ffe8a0" stroke-width="3"/>
+<path d="M215 72 L184 126 245 111 292 126 M430 28 L376 100 438 77 493 111 555 146 M650 66 L612 119 665 105 716 139 M850 108 L808 153 872 139" fill="none" stroke="#fff1b8" stroke-width="5" opacity=".9"/>
+<path d="M92 202 H1108" stroke="#d4a63e" stroke-width="3"/>
+<text x="600" y="238" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="48" font-weight="bold" fill="url(#gold)" stroke="#6b4a12" stroke-width="1">تعاونی و معدنی زرین ماسه</text>
+</svg>
