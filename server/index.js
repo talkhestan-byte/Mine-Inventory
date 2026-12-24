@@ -11,6 +11,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements, getStockValuation } from './stock-ledger.js';
+import { migrateLegacyStockDocuments } from './document-store.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 import { validateStockDocumentTransitions } from './stock-document-guard.js';
 import { collectWorkflowTransitions } from './workflow-audit.js';
@@ -113,6 +114,8 @@ if (userCount === 0) {
 }
 
 const legacyLedgerMigration = migrateSnapshotOpeningBalances(db);
+const legacyDocumentMigration = migrateLegacyStockDocuments(db);
+if (legacyDocumentMigration.migrated) console.log('Legacy stock documents copied to isolated document store:', legacyDocumentMigration.imported);
 if (legacyLedgerMigration.migrated) console.log('Legacy opening balances imported into stock ledger:', legacyLedgerMigration.lines);
 
 const app = express();
