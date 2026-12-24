@@ -411,7 +411,7 @@ function showCentralLogin(message='') {
     try {
       const result=await api.login(layer.querySelector('#central-username').value.trim(),layer.querySelector('#central-password').value);
       centralSession=result.user;centralPermissions=result.permissions||{};
-      layer.remove();await loadCentralUsers();
+      layer.remove();await loadCentralUsers();await loadCentralSnapshot();
       showCentralSession();
       if(result.user.mustChangePassword) showPasswordChange(true);
     } catch(error) {
@@ -486,7 +486,7 @@ async function initializeCentralServer() {
     try {
       const session=await api.me();
       centralSession=session.user;centralPermissions=session.permissions||{};
-      await loadCentralUsers();showCentralSession();
+      await loadCentralUsers();await loadCentralSnapshot();showCentralSession();
       if(centralSession.mustChangePassword)showPasswordChange(true);
     } catch(error) {
       if(error.status===401)showCentralLogin();
