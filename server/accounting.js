@@ -189,7 +189,7 @@ export function registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,no
   app.get('/api/accounting/reports/balance-sheet',auth,(req,res)=>{
     if(!managerOrAccountant(req,res))return;
     const to=req.query.to?normalizeJalaliDate(req.query.to):'';if(to&&!isValidJalaliDate(to))return res.status(400).json({error:'تاریخ شمسی نامعتبر است.'});
-    const rows=db.prepare(`SELECT a.code,a.name,a.account_type,COALESCE(SUM(l.debit),0) debit,COALESCE(SUM(l.credit),0) credit
+    const rows=db.prepare(`SELECT a.code,a.name,a.account_type,COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0) debit,COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0) credit
       FROM acc_accounts a LEFT JOIN acc_journal_lines l ON l.account_code=a.code LEFT JOIN acc_journals j ON j.id=l.journal_id AND j.status='posted' AND (?='' OR j.entry_date<=?)
       WHERE a.account_type IN ('asset','liability','equity') AND a.active=1 GROUP BY a.code,a.name,a.account_type ORDER BY a.code`).all(to,to);
     res.json(rows.map(x=>({...x,balance:x.account_type==='asset'?x.debit-x.credit:x.credit-x.debit})));
