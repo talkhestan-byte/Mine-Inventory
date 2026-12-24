@@ -3,7 +3,8 @@ export function listWorkflowEvents(db, role, warehouses = [], requestedLimit = 2
   const select = `SELECT a.username,a.action AS eventType,a.module AS documentType,
     a.record_id AS documentId,a.details,a.created_at AS createdAt
     FROM audit_logs a WHERE a.action='workflow_transition'`;
-  if (role !== 'storekeeper') {
+  const roleName = typeof role === 'string' ? role : role?.role;
+  if (roleName !== 'storekeeper') {
     return db.prepare(select + ' ORDER BY a.id DESC LIMIT ?').all(limit);
   }
   const allowed = [...new Set((Array.isArray(warehouses) ? warehouses : []).map(String).filter(Boolean))];
