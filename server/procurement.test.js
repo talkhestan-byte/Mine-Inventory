@@ -5,7 +5,7 @@ import { initializeStockLedger, createStockTransaction, getStockBalances } from 
 import {
   initializeProcurement, createSupplier, createPurchaseOrder, approvePurchaseOrder,
   receivePurchaseOrder, createStockReservation, closeStockReservation,
-  validateUnreservedOutflow, createStockReturn, postStockReturn, listStockReservations
+  validateUnreservedOutflow, createStockReturn, approveStockReturn, postStockReturn, listStockReservations
 } from './procurement.js';
 
 const W = 'انبار سوخت';
@@ -53,10 +53,14 @@ test('reservations are atomic and prevent two users from reserving the same avai
 test('stock returns create auditable IN/OUT ledger transactions', () => {
   const db=setup(10);
   const returned=createStockReturn(db,{returnType:'from_consumer',warehouse:W,date:'1405/01/03',referenceNo:'ISS-OLD',lines:[{itemCode:'D1',quantity:2}]},2,warehouses,items);
+  assert.throws(()=>postStockReturn(db,returned.id,1),{status:409});
+  assert.throws(()=>approveStockReturn(db,returned.id,1),{status:403});
+  approveStockReturn(db,returned.id,2);
   const posted=postStockReturn(db,returned.id,2);
   assert.equal(posted.return.status,'posted');
   assert.equal(getStockBalances(db,{itemCode:'D1',warehouse:W})[0].balance,12);
   const toSupplier=createStockReturn(db,{returnType:'to_supplier',warehouse:W,date:'1405/01/04',referenceNo:'SUP-RETURN-1',lines:[{itemCode:'D1',quantity:3}]},2,warehouses,items);
+  approveStockReturn(db,toSupplier.id,2);
   postStockReturn(db,toSupplier.id,2);
   assert.equal(getStockBalances(db,{itemCode:'D1',warehouse:W})[0].balance,9);
   db.close();
