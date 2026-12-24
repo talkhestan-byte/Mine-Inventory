@@ -107,7 +107,14 @@ function validateAppStateWrite(req,res,next){
   const oldReq=new Map((current.stockRequestState||[]).map(x=>[x.id,x]));
   for(const item of incoming.stockRequestState||[]){
     const old=oldReq.get(item.id);
-    if(old&&(!sameJson(item.status,old.status)||!sameJson(item.reviewNote,old.reviewNote)||!sameJson((item.history||[]).filter(h=>h.user==='مدیر معدن'),(old.history||[]).filter(h=>h.user==='مدیر معدن'))))
+    const managerHistory=(item.history||[]).filter(h=>h.user==='مدیر معدن');
+    if(!old){
+      if(item.status!=='در انتظار بررسی'||(item.reviewNote||'')!==''||managerHistory.length)
+        return res.status(403).json({error:'درخواست جدید باید بدون تصمیم مدیریتی و در وضعیت انتظار بررسی ثبت شود.'});
+      continue;
+    }
+    if(!sameJson(item.status,old.status)||!sameJson(item.reviewNote,old.reviewNote)||
+       !sameJson(managerHistory,(old.history||[]).filter(h=>h.user==='مدیر معدن')))
       return res.status(403).json({error:'تأیید، رد و ثبت نظر مدیریتی درخواست‌ها فقط در اختیار مدیر معدن است.'});
   }
   for(const old of current.stockRequestState||[])if(!(incoming.stockRequestState||[]).some(x=>x.id===old.id))return res.status(403).json({error:'حذف درخواست‌های ثبت‌شده مجاز نیست.'});
