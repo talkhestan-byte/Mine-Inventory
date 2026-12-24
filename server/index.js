@@ -547,7 +547,7 @@ app.delete('/api/attachments/:id', auth, (req,res) => {
   res.json({ok:true});
 });
 
-const backupDir = path.join(dataDir,'backups');
+const backupDir = path.resolve(process.env.BACKUP_DIR || path.join(dataDir,'backups'));
 app.get('/api/backups', auth, (req,res) => {
   if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند نسخه‌های پشتیبان را مشاهده کند.'});
   listDatabaseBackups(backupDir).then(rows=>res.json(rows)).catch(error=>{console.error(error);res.status(500).json({error:'خواندن فهرست پشتیبان‌ها انجام نشد.'});});
