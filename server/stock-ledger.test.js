@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances } from './stock-ledger.js';
+import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 
 function setup() {
   const db = new Database(':memory:');
@@ -59,4 +60,11 @@ test('prevents duplicate document posting', () => {
   assert.throws(()=>createStockTransaction(db,{...input,documentNo:'تغییر یافته'},1),{status:409});
   assert.equal(getStockBalances(db)[0].balance,2);
   db.close();
+});
+
+test('rejects direct snapshot stock edits that do not match the central ledger', () => {
+  const ledger = [{itemCode:'A',warehouse:'انبار مرکزی',balance:7}];
+  assert.equal(validateSnapshotStockBalances({masterState:{items:[{code:'A',stockByStore:{'انبار مرکزی':7}}]}},ledger),true);
+  assert.throws(()=>validateSnapshotStockBalances({masterState:{items:[{code:'A',stockByStore:{'انبار مرکزی':8}}]}},ledger),{status:409});
+  assert.throws(()=>validateSnapshotStockBalances({masterState:{items:[]}},ledger),{status:409});
 });
