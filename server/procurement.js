@@ -186,7 +186,7 @@ export function getReservedQuantity(db, itemCode, warehouse, excludeSource = nul
 
 export function createStockReservation(db, input, actorId, warehouseNames) {
   const sourceType=clean(input?.sourceType),sourceId=clean(input?.sourceId),itemCode=clean(input?.itemCode),warehouse=clean(input?.warehouse),quantity=Number(input?.quantity);
-  if(!sourceType||!sourceId||!itemCode||!warehouseNames.includes(warehouse)||!positive(quantity))fail('اطلاعات رزرو موجودی معتبر نیست.');
+  if(!['requisition','issue','transfer','machine_usage','fuel_usage'].includes(sourceType)||!sourceId||sourceId.length>120||!itemCode||!warehouseNames.includes(warehouse)||!positive(quantity))fail('اطلاعات رزرو موجودی معتبر نیست.');
   const id=randomUUID();
   const reserve=db.transaction(()=>{
     const balance=Number(getStockBalances(db,{itemCode,warehouse})[0]?.balance||0);
@@ -230,7 +230,7 @@ export function validateUnreservedOutflow(db, lines, sourceType, sourceId) {
 
 export function createStockReturn(db, input, actorId, warehouseNames, masterItems) {
   const returnType=clean(input?.returnType),warehouse=clean(input?.warehouse),date=clean(input?.date),lines=input?.lines;
-  if(!['to_supplier','from_consumer'].includes(returnType)||!warehouseNames.includes(warehouse)||!isValidJalaliDate(date))fail('اطلاعات برگشت کالا معتبر نیست.');
+  if(!['to_supplier','from_consumer'].includes(returnType)||!warehouseNames.includes(warehouse)||!isValidJalaliDate(date)||!clean(input.referenceNo))fail('نوع، انبار، تاریخ و سند مرجع برگشت کالا الزامی است.');
   if(!Array.isArray(lines)||!lines.length||lines.length>300)fail('اقلام برگشت کالا معتبر نیست.');
   const master=new Map((masterItems||[]).map(item=>[String(item.code),item]));
   const normalized=lines.map(line=>{
