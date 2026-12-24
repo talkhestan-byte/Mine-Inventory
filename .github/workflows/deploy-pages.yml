@@ -24,9 +24,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - name: Install dependencies
         run: npm install
+      - name: Run inventory ledger tests
+        run: npm test
       - name: Validate server syntax
         run: node --check server/index.js
       - name: Build dashboard
