@@ -104,6 +104,54 @@ export function migrateSnapshotOpeningBalances(db) {
   return { migrated: true, alreadyMigrated: false, lines: lines.length };
 }
 
+function movingAverageBefore(db, itemCode, warehouse) {
+  const rows=db.prepare(`SELECT m.direction,m.quantity,m.unit_cost AS unitCost
+    FROM stock_movements m JOIN stock_transactions t ON t.id=m.transaction_id
+    WHERE m.item_code=? AND m.warehouse=? ORDER BY t.rowid,m.line_no`).all(itemCode,warehouse);
+  let quantity=0,value=0;
+  for(const row of rows){
+    const qty=Number(row.quantity)||0;
+    if(row.direction==='IN'){
+      const cost=row.unitCost==null?(quantity>0?value/quantity:0):Number(row.unitCost);
+      quantity+=qty;value+=qty*cost;
+    }else{
+      const average=quantity>0?value/quantity:0;
+      const cost=row.unitCost==null?average:Number(row.unitCost);
+      quantity-=qty;value-=qty*cost;
+      if(Math.abs(quantity)<1e-8){quantity=0;value=0;}
+    }
+  }
+  return quantity>0?Math.max(0,value/quantity):0;
+}
+
+export function getStockValuation(db, filters = {}) {
+  const clauses=[],params=[];
+  if(filters.itemCode){clauses.push('m.item_code=?');params.push(String(filters.itemCode));}
+  if(filters.warehouse){clauses.push('m.warehouse=?');params.push(String(filters.warehouse));}
+  const where=clauses.length?'WHERE '+clauses.join(' AND '):'';
+  const rows=db.prepare(`SELECT m.item_code AS itemCode,m.item_name AS itemName,m.unit,m.warehouse,
+    m.direction,m.quantity,m.unit_cost AS unitCost
+    FROM stock_movements m JOIN stock_transactions t ON t.id=m.transaction_id
+    ${where} ORDER BY t.rowid,m.line_no`).all(...params);
+  const state=new Map();
+  for(const row of rows){
+    const key=row.itemCode+'\\u0000'+row.warehouse;
+    const current=state.get(key)||{itemCode:row.itemCode,itemName:row.itemName,unit:row.unit,warehouse:row.warehouse,balance:0,value:0};
+    const qty=Number(row.quantity)||0;
+    if(row.direction==='IN'){
+      const cost=row.unitCost==null?(current.balance>0?current.value/current.balance:0):Number(row.unitCost);
+      current.balance+=qty;current.value+=qty*cost;
+    }else{
+      const average=current.balance>0?current.value/current.balance:0;
+      const cost=row.unitCost==null?average:Number(row.unitCost);
+      current.balance-=qty;current.value-=qty*cost;
+      if(Math.abs(current.balance)<1e-8){current.balance=0;current.value=0;}
+    }
+    state.set(key,current);
+  }
+  return [...state.values()].map(row=>({...row,averageUnitCost:row.balance>0?row.value/row.balance:0,inventoryValue:Math.max(0,row.value)}));
+}
+
 export function createStockTransaction(db, input, actorId) {
   const sourceType = String(input?.sourceType ?? '').trim();
   const sourceId = String(input?.sourceId ?? '').trim();
@@ -143,11 +191,23 @@ export function createStockTransaction(db, input, actorId) {
         const next = normalized[index];
         return old.item_code === next.itemCode && old.item_name === next.itemName && old.unit === next.unit &&
           old.warehouse === next.warehouse && old.direction === next.direction &&
-          Math.abs(old.quantity - next.quantity) < 0.0000001 && old.unit_cost === next.unitCost;
+          Math.abs(old.quantity - next.quantity) < 0.0000001 && (next.unitCost === null || old.unit_cost === next.unitCost);
       });
       if (!same) { const error = new Error('شماره سند قبلاً با ردیف‌های متفاوت در دفتر گردش ثبت شده است.'); error.status = 409; throw error; }
       return { id: existing.id, sourceType, sourceId, documentNo: existing.document_no, date: existing.movement_date,
         lineCount: oldLines.length, duplicate: true };
+    }
+    for (const line of normalized) {
+      if (line.unitCost === null) {
+        if (line.direction === 'OUT') line.unitCost = movingAverageBefore(db,line.itemCode,line.warehouse);
+        else if (sourceType === 'transfer') {
+          const paired = normalized.find(candidate => candidate.direction === 'OUT' && candidate.itemCode === line.itemCode &&
+            candidate.quantity === line.quantity && candidate.warehouse !== line.warehouse);
+          if (paired) line.unitCost = paired.unitCost === null ? movingAverageBefore(db,paired.itemCode,paired.warehouse) : paired.unitCost;
+        } else {
+          line.unitCost = movingAverageBefore(db,line.itemCode,line.warehouse);
+        }
+      }
     }
     const deltas = new Map();
     for (const line of normalized) {
