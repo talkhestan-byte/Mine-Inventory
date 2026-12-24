@@ -72,3 +72,14 @@ test('storekeeper cannot create a new transfer involving an unassigned warehouse
   view.transferState.records.push({ id: 't-new', source: A, destination: B });
   assert.throws(() => mergeSnapshotForUser(base, view, user, [A]), { status: 403 });
 });
+
+test('storekeeper cannot overwrite server-owned nested state outside scoped collections', () => {
+  const snapshot = structuredClone(base);
+  snapshot.machineState.maintenance = [{ id: 'maint-1', note: 'manager-only' }];
+  const view = projectSnapshotForUser(snapshot, user, [A]);
+  view.machineState.maintenance = [];
+  view.stocktakeState.activeId = 'forged';
+  const merged = mergeSnapshotForUser(snapshot, view, user, [A]);
+  assert.deepEqual(merged.machineState.maintenance, [{ id: 'maint-1', note: 'manager-only' }]);
+  assert.equal(merged.stocktakeState.activeId, 's-b');
+});
