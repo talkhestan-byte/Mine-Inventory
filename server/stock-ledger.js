@@ -256,11 +256,12 @@ export function listStockMovements(db, filters = {}) {
   if (filters.from) { clauses.push('t.movement_date>=?'); params.push(String(filters.from)); }
   if (filters.to) { clauses.push('t.movement_date<=?'); params.push(String(filters.to)); }
   const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
-  const limit = Math.max(1, Math.min(1000, Number(filters.limit) || 200));
+  const limit = Math.max(1, Math.min(10000, Number(filters.limit) || 200));
+  const offset = Math.max(0, Math.min(10000000, Number(filters.offset) || 0));
   return db.prepare(`SELECT t.id AS transactionId,t.source_type AS sourceType,t.source_id AS sourceId,
     t.document_no AS documentNo,t.movement_date AS date,t.note AS transactionNote,
     m.line_no AS lineNo,m.item_code AS itemCode,m.item_name AS itemName,m.unit,m.warehouse,
     m.direction,m.quantity,m.unit_cost AS unitCost,m.note,m.created_at AS createdAt
     FROM stock_movements m JOIN stock_transactions t ON t.id=m.transaction_id
-    ${where} ORDER BY t.id DESC,m.line_no LIMIT ?`).all(...params, limit);
+    ${where} ORDER BY t.rowid DESC,m.line_no LIMIT ? OFFSET ?`).all(...params, limit, offset);
 }
