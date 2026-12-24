@@ -43,6 +43,7 @@ export function validateStockDocumentTransitions(incoming, current, hasTransacti
       const previous = old.get(id);
       if (previous) {
         validateHistoryAppendOnly(doc, previous, doc.no || id);
+        validateStatusTransition(doc, previous, kind === 'receipt' ? receiptTransitions : issueTransitions, doc.no || id);
         if (hasTransaction(kind, id) && !same(docCore(doc), docCore(previous)))
           fail('مشخصات و اقلام سند دارای گردش ' + (doc.no || id) + ' قابل تغییر نیست؛ برای اصلاح باید سند برگشت ثبت شود.');
       }
@@ -67,6 +68,7 @@ export function validateStockDocumentTransitions(incoming, current, hasTransacti
     const previous = oldTransfers.get(id);
     if (previous) {
       validateHistoryAppendOnly(doc, previous, doc.no || id);
+      validateStatusTransition(doc, previous, transferTransitions, doc.no || id);
       if (hasTransaction('transfer', id) && !same(transferCore(doc), transferCore(previous)))
         fail('مشخصات و اقلام انتقال دارای گردش ' + (doc.no || id) + ' قابل تغییر نیست.');
     }
