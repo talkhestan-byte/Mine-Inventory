@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements } from './stock-ledger.js';
+import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements, getStockValuation } from './stock-ledger.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
 import { validateStockDocumentTransitions } from './stock-document-guard.js';
 import { collectWorkflowTransitions } from './workflow-audit.js';
@@ -362,6 +362,10 @@ app.delete('/api/data/:module/:id', auth, (req, res, next) => {
 app.get('/api/stock-ledger/balances', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده دفتر موجودی ندارید.'});
   res.json(getStockBalances(db, { itemCode:req.query.itemCode, warehouse:req.query.warehouse }));
+});
+app.get('/api/stock-ledger/valuation', auth, (req,res) => {
+  if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده ارزش موجودی ندارید.'});
+  res.json(getStockValuation(db, {itemCode:req.query.itemCode,warehouse:req.query.warehouse}));
 });
 app.get('/api/stock-ledger/movements', auth, (req,res) => {
   if (!['manager','accountant','storekeeper'].includes(req.user.role)) return res.status(403).json({error:'دسترسی مشاهده گردش موجودی ندارید.'});
