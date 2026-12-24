@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { initializeAccounting, registerAccountingRoutes } from './accounting.js';
 import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements, getStockValuation } from './stock-ledger.js';
 import { migrateLegacyStockDocuments } from './document-store.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
@@ -107,6 +108,7 @@ CREATE INDEX IF NOT EXISTS idx_user_warehouse_access_warehouse ON user_warehouse
 `);
 
 initializeStockLedger(db);
+initializeAccounting(db);
 
 const recordColumns = db.prepare("PRAGMA table_info(records)").all().map(column => column.name);
 if (!recordColumns.includes('version')) db.exec('ALTER TABLE records ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
@@ -320,6 +322,7 @@ function audit(user, action, module, recordId = null, details = '') {
   db.prepare('INSERT INTO audit_logs(user_id,username,action,module,record_id,details) VALUES(?,?,?,?,?,?)')
     .run(user?.id ?? null, user?.username ?? 'system', action, module, recordId, String(details).slice(0, 1000));
 }
+registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate});
 function safeUser(row) {
   return { id: row.id, username: row.username, fullName: row.full_name, phone: row.phone, role: row.role,
     active: Boolean(row.active), mustChangePassword: Boolean(row.must_change_password) };
