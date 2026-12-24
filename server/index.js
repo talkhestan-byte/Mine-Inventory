@@ -391,6 +391,42 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   }
 });
 
+const attachmentDir = path.join(dataDir,'attachments');
+const attachmentTypes = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
+app.post('/api/attachments', auth, (req,res) => {
+  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'بارگذاری پیوست برای این نقش مجاز نیست.'});
+  express.raw({type:()=>true,limit:'8mb'})(req,res,error=>{
+    if(error)return res.status(error.status===413?413:400).json({error:'فایل پیوست نامعتبر یا بزرگ‌تر از ۸ مگابایت است.'});
+    const mime=String(req.headers['content-type']||'').split(';')[0].toLowerCase();
+    const extension=attachmentTypes[mime];
+    if(!extension||!Buffer.isBuffer(req.body)||req.body.length===0)return res.status(400).json({error:'فقط تصویر JPG/PNG/WEBP یا PDF مجاز است.'});
+    fs.mkdirSync(attachmentDir,{recursive:true});
+    const id=randomUUID(),filename=id+'.'+extension;
+    fs.writeFileSync(path.join(attachmentDir,filename),req.body,{flag:'wx'});
+    audit(req.user,'upload_attachment','attachments',id,mime+':'+req.body.length);
+    res.status(201).json({id,mime,size:req.body.length,url:'/api/attachments/'+id});
+  });
+});
+app.get('/api/attachments/:id', auth, (req,res) => {
+  const id=String(req.params.id||'');
+  if(!/^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({error:'شناسه پیوست نامعتبر است.'});
+  const found=Object.entries(attachmentTypes).map(([mime,ext])=>({mime,filename:id+'.'+ext})).find(item=>fs.existsSync(path.join(attachmentDir,item.filename)));
+  if(!found)return res.status(404).json({error:'فایل پیوست پیدا نشد.'});
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
+  res.type(found.mime).sendFile(path.join(attachmentDir,found.filename));
+});
+app.delete('/api/attachments/:id', auth, (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'حذف پیوست فقط در اختیار مدیر معدن است.'});
+  const id=String(req.params.id||'');
+  if(!/^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({error:'شناسه پیوست نامعتبر است.'});
+  let removed=false;
+  for(const ext of Object.values(attachmentTypes)){const file=path.join(attachmentDir,id+'.'+ext);if(fs.existsSync(file)){fs.unlinkSync(file);removed=true;}}
+  if(!removed)return res.status(404).json({error:'فایل پیوست پیدا نشد.'});
+  audit(req.user,'delete_attachment','attachments',id);
+  res.json({ok:true});
+});
+
 const backupDir = path.join(dataDir,'backups');
 app.get('/api/backups', auth, (req,res) => {
   if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند نسخه‌های پشتیبان را مشاهده کند.'});
