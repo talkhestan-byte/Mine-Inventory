@@ -87,7 +87,7 @@ export function migrateSnapshotOpeningBalances(db) {
       (id,source_type,source_id,document_no,movement_date,note,created_by)
       VALUES(?,?,?,?,?,?,?)`).run(
         'opening-legacy-snapshot-v1', 'opening_balance', 'legacy-snapshot-v1',
-        'مانده انتقالی اولیه', new Date().toISOString().slice(0,10),
+        'مانده انتقالی اولیه', new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date()),
         'مانده فعلی در لحظه ایجاد دفتر گردش؛ اسناد قدیمی برای جلوگیری از دوباره‌شماری بازپخش نشده‌اند.',
         actor.id
       );
@@ -138,7 +138,8 @@ export function createStockTransaction(db, input, actorId) {
     const existing = db.prepare('SELECT * FROM stock_transactions WHERE source_type=? AND source_id=?').get(sourceType, sourceId);
     if (existing) {
       const oldLines = db.prepare('SELECT item_code,item_name,unit,warehouse,direction,quantity,unit_cost FROM stock_movements WHERE transaction_id=? ORDER BY line_no').all(existing.id);
-      const same = oldLines.length === normalized.length && oldLines.every((old, index) => {
+      const same = existing.document_no === documentNo && existing.movement_date === movementDate &&
+        existing.note === note && oldLines.length === normalized.length && oldLines.every((old, index) => {
         const next = normalized[index];
         return old.item_code === next.itemCode && old.item_name === next.itemName && old.unit === next.unit &&
           old.warehouse === next.warehouse && old.direction === next.direction &&
