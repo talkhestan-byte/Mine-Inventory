@@ -7,7 +7,7 @@ export function normalizeJalaliDate(value) {
 }
 export function isValidJalaliDate(value) {
   const normalized=normalizeJalaliDate(value);
-  const match=/^(13\\d{2}|14\\d{2}|1500)\\/(\\d{1,2})\\/(\\d{1,2})$/.exec(normalized);
+  const match=/^(13\d{2}|14\d{2}|1500)\/(\d{1,2})\/(\d{1,2})$/.exec(normalized);
   if(!match)return false;
   const month=Number(match[2]),day=Number(match[3]);
   if(month<1||month>12||day<1)return false;
