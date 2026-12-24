@@ -17,7 +17,7 @@ function setup(quantity=10) {
   db.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT NOT NULL,full_name TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',role TEXT NOT NULL,password_hash TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,must_change_password INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);`);
   db.prepare("INSERT INTO users(id,username,full_name,role,password_hash) VALUES(1,'store-a','انباردار','storekeeper','x'),(2,'manager','مدیر','manager','x')").run();
   initializeStockLedger(db); initializeProcurement(db);
-  createStockTransaction(db,{sourceType:'opening_balance',sourceId:'opening',documentNo:'OPEN',date:'1405/01/01',lines:[{itemCode:'D1',itemName:'گازوئیل',unit:'لیتر',warehouse:W,direction:'IN',quantity,unitCost:100}]},2);
+  if(quantity>0)createStockTransaction(db,{sourceType:'opening_balance',sourceId:'opening',documentNo:'OPEN',date:'1405/01/01',lines:[{itemCode:'D1',itemName:'گازوئیل',unit:'لیتر',warehouse:W,direction:'IN',quantity,unitCost:100}]},2);
   return db;
 }
 
