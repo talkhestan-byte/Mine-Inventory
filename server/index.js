@@ -65,6 +65,12 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+CREATE TABLE IF NOT EXISTS role_permissions (
+  role TEXT PRIMARY KEY CHECK(role IN ('manager','accountant','storekeeper')),
+  permissions_json TEXT NOT NULL,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 `);
 
 initializeStockLedger(db);
@@ -102,6 +108,29 @@ const policy = {
 };
 policy.accountant.users = ['read'];
 policy.storekeeper.users = ['read'];
+
+const permissionModules = ['users','dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports','settings','app-state'];
+const permissionActions = ['read','create','update','delete','approve'];
+const defaultRolePermissions = {
+  accountant: Object.fromEntries(permissionModules.map(module => [module, ['dashboard','items','warehouses','receipts','issues','transfers','requisitions','machines','fuel-oil','stocktake','reports'].includes(module) ? ['read'] : []])),
+  storekeeper: Object.fromEntries(permissionModules.map(module => [module, ['settings','users','app-state'].includes(module) ? ['read'] : ['read','create','update','approve']]))
+};
+function normalizeRolePermissions(role, value) {
+  if (role === 'manager') return Object.fromEntries(permissionModules.map(module => [module, permissionActions]));
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return Object.fromEntries(permissionModules.map(module => {
+    const allowed = Array.isArray(source[module]) ? source[module] : [];
+    return [module, [...new Set(allowed.filter(action => permissionActions.includes(action)))].filter(action => !(role === 'accountant' && action !== 'read'))];
+  }));
+}
+for (const role of ['accountant','storekeeper']) {
+  const saved = db.prepare('SELECT permissions_json FROM role_permissions WHERE role=?').get(role);
+  const permissions = normalizeRolePermissions(role, saved ? JSON.parse(saved.permissions_json) : defaultRolePermissions[role]);
+  policy[role] = permissions;
+  if (!saved) db.prepare('INSERT INTO role_permissions(role,permissions_json) VALUES(?,?)').run(role, JSON.stringify(permissions));
+}
+policy.manager = normalizeRolePermissions('manager', {});
+
 
 function sameJson(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 function validateStockDocumentWrite(req,res,next){
@@ -225,6 +254,31 @@ app.post('/api/auth/change-password', auth, (req, res) => {
   audit(req.user, 'change_password', 'users');
   res.clearCookie(COOKIE, tokenOptions);
   res.json({ ok: true, message: 'رمز تغییر کرد؛ دوباره وارد شوید.' });
+});
+
+app.get('/api/permissions', auth, (req,res) => {
+  if (req.user.role !== 'manager') return res.status(403).json({error:'فقط مدیر معدن می‌تواند مجوز نقش‌ها را مشاهده کند.'});
+  const rows = db.prepare('SELECT role,permissions_json,updated_at FROM role_permissions ORDER BY role').all();
+  res.json({roles:Object.fromEntries(rows.map(row=>[row.role,JSON.parse(row.permissions_json)])),updatedAt:rows.map(row=>({role:row.role,updatedAt:row.updated_at}))});
+});
+app.put('/api/permissions', auth, (req,res) => {
+  if (req.user.role !== 'manager') return res.status(403).json({error:'فقط مدیر معدن می‌تواند مجوز نقش‌ها را تغییر دهد.'});
+  const incoming=req.body?.roles;
+  if (!incoming || typeof incoming!=='object' || Array.isArray(incoming)) return res.status(400).json({error:'ساختار مجوزها نامعتبر است.'});
+  const save=db.transaction(()=>{
+    const result={};
+    for (const role of ['accountant','storekeeper']) {
+      const permissions=normalizeRolePermissions(role,incoming[role]);
+      db.prepare('INSERT INTO role_permissions(role,permissions_json,updated_by,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(role) DO UPDATE SET permissions_json=excluded.permissions_json,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP')
+        .run(role,JSON.stringify(permissions),req.user.id);
+      policy[role]=permissions;
+      result[role]=permissions;
+    }
+    policy.manager=normalizeRolePermissions('manager',{});
+    audit(req.user,'update_role_permissions','users',null,'accountant and storekeeper');
+    return result;
+  });
+  res.json({roles:save()});
 });
 
 app.get('/api/users', auth, permit('users','read'), (_req, res) => {
