@@ -88,7 +88,7 @@ export function registerAccountingRoutes(app,{db,auth,audit}) {
     save();res.status(201).json(docById(id));
   });
   app.post('/api/accounting/documents/:id/approve',auth,(req,res)=>{
-    if(!role(req,res)||req.user.role!=='manager')return res.status(403).json({error:'تأیید اسناد مالی فقط در اختیار مدیر معدن است.'});
+    if(req.user.role!=='manager')return res.status(403).json({error:'تأیید اسناد مالی فقط در اختیار مدیر معدن است.'});
     const d=docById(req.params.id);if(!d)return res.status(404).json({error:'سند پیدا نشد.'});
     if(d.status!=='draft')return res.status(409).json({error:'فقط سند پیش‌نویس قابل تأیید است.'});
     const sums=d.lines.reduce((a,l)=>({debit:a.debit+l.debit,credit:a.credit+l.credit}),{debit:0,credit:0});
@@ -97,7 +97,7 @@ export function registerAccountingRoutes(app,{db,auth,audit}) {
     audit(req.user,'approve','accounting',d.id,d.number);res.json(docById(d.id));
   });
   app.post('/api/accounting/documents/:id/exported',auth,(req,res)=>{
-    if(!role(req,res)||req.user.role!=='manager')return res.status(403).json({error:'ثبت انتقال به سپیدار فقط در اختیار مدیر معدن است.'});
+    if(req.user.role!=='manager')return res.status(403).json({error:'ثبت انتقال به سپیدار فقط در اختیار مدیر معدن است.'});
     const d=docById(req.params.id);if(!d)return res.status(404).json({error:'سند پیدا نشد.'});
     if(d.status!=='approved')return res.status(409).json({error:'فقط اسناد تأییدشده قابل علامت‌گذاری به‌عنوان منتقل‌شده هستند.'});
     db.prepare("UPDATE finance_documents SET status='exported',exported_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(d.id);
