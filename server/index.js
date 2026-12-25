@@ -284,7 +284,7 @@ function validateAppStateWrite(req,res,next){
     if(!old){
       if(req.user.role!=='storekeeper'||item.status!=='در انتظار بررسی'||
          item.purchaseStatus!=='در انتظار تصمیم مدیر'||history.length!==1||
-         !Array.isArray(item.images)||!item.images.some(url=>/^\\/api\\/attachments\\/[0-9a-f-]{36}$/i.test(String(url)))||
+         !Array.isArray(item.images)||!item.images.some(url=>/^\/api\/attachments\/[0-9a-f-]{36}$/i.test(String(url)))||
          history.some(event=>event.user!==req.user.fullName&&event.user!==req.user.username&&event.user!=='انباردار'))
         return res.status(403).json({error:'ثبت درخواست جدید فقط توسط انباردار و همراه تصویر فرم فیزیکی معتبر مجاز است.'});
       continue;
