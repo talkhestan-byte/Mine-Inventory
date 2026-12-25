@@ -85,3 +85,10 @@
  .header-meta .bell{display:grid!important;width:27px;height:42px;font-size:16px}
  .header-meta .bell i{font-size:8px;padding:2px 4px;right:0}
 }
+
+
+/* Double the centered gold mountain artwork without moving header controls. */
+.topbar .brand{position:relative!important;z-index:1!important;overflow:visible!important}
+.topbar .brand img{width:200%!important;max-width:none!important;height:100%!important;object-fit:contain!important;object-position:center center!important}
+.topbar .header-meta,.topbar .profile{position:relative!important;z-index:2!important}
+@media(max-width:700px){.topbar .brand img{width:200%!important;height:76px!important}}
