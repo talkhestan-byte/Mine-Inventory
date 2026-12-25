@@ -825,7 +825,7 @@ async function initializeCentralServer() {
     try {
       const session=await api.me();
       centralSession=session.user;centralPermissions=session.permissions||{};
-      await loadCentralUsers();await loadCentralPermissions();await loadCentralSnapshot();showCentralSession();refreshNotifications();
+      await loadCentralUsers();await loadCentralPermissions();await loadCentralSnapshot();refreshNotifications();
       if(centralSession.mustChangePassword)showPasswordChange(true);
     } catch(error) {
       if(error.status===401)showCentralLogin();
