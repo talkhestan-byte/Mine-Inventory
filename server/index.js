@@ -21,6 +21,7 @@ import { isValidJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 import { applyStockCommandToSnapshot } from './stock-command.js';
+import { validateNoVarianceStocktake } from './stocktake-approval.js';
 import { initializeWarehouseStore, syncWarehouseStore, loadWarehouseStore } from './warehouse-store.js';
 import { initializeRepairs, createRepairOrder, listRepairOrders, getRepairOrder, approveRepairOrder, dispatchRepairOrder, receiveRepairOrder } from './repairs.js';
 import { initializeAccounting, registerAccountingRoutes } from './accounting.js';
@@ -607,6 +608,34 @@ app.delete('/api/data/:module/:id', auth, (req, res, next) => {
     audit(req.user,'delete',req.params.module,req.params.id);
     res.json({ ok:true });
   });
+});
+
+app.post('/api/stocktake/:id/approve-no-variance', auth, (req,res) => {
+  if(req.user.role!=='manager')return res.status(403).json({error:'تأیید نهایی انبارگردانی فقط در اختیار مدیر معدن است.'});
+  const approver=String(req.body?.approver||'').trim();
+  const reason=String(req.body?.reason||'').trim();
+  if(!approver||!reason)return res.status(400).json({error:'نام تأییدکننده و توضیح تأیید الزامی است.'});
+  if(approver.length>120||reason.length>1000)return res.status(400).json({error:'طول نام یا توضیح تأیید بیش از حد مجاز است.'});
+  try{
+    const result=db.transaction(()=>{
+      const row=db.prepare("SELECT version,data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+      if(!row){const error=new Error('مخزن اطلاعات انبار پیدا نشد.');error.status=404;throw error;}
+      const data=JSON.parse(row.data_json),snapshot=data.snapshot||{};
+      const session=(snapshot.stocktakeState?.sessions||[]).find(item=>String(item.id)===String(req.params.id));
+      if(!session){const error=new Error('برگه انبارگردانی پیدا نشد.');error.status=404;throw error;}
+      const checked=validateNoVarianceStocktake(session,getStockBalances(db));
+      const now=new Date().toISOString();
+      session.status='تأیید شد بدون مغایرت';session.approver=approver;session.approvalReason=reason;session.approvedAt=now;
+      session.history=Array.isArray(session.history)?session.history:[];
+      session.history.push({action:'تأیید شمارش بدون مغایرت',user:req.user.fullName||req.user.username,time:now,details:reason});
+      const saved=db.prepare("UPDATE records SET data_json=?,updated_by=?,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE module='app-state' AND id='singleton' AND version=?")
+        .run(JSON.stringify(data),req.user.id,row.version);
+      if(!saved.changes){const error=new Error('اطلاعات هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید.');error.status=409;throw error;}
+      audit(req.user,'approve_stocktake_no_variance','stocktake',session.id,session.no+' | '+reason);
+      return {ok:true,sessionId:session.id,status:session.status,lineCount:checked.lineCount,approvedAt:now,snapshotVersion:row.version+1};
+    })();
+    res.json(result);
+  }catch(error){res.status(error.status||409).json({error:error.message});}
 });
 
 app.get('/api/stock-ledger/balances', auth, (req,res) => {
