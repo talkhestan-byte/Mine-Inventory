@@ -989,7 +989,11 @@ app.post('/api/qr-upload-tickets',auth,(req,res)=>{
 
 const attachmentDir = path.join(dataDir,'attachments');
 const attachmentTypes = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
-app.post('/api/attachments', (req,res,next) => {\n  const bearer=String(req.headers.authorization||'');\n  if(bearer.startsWith('Bearer ')){const user=consumeQrUploadTicket(req);if(!user)return res.status(401).json({error:'مجوز موقت QR نامعتبر، منقضی یا مصرف‌شده است.'});req.user=safeUser(user);return next();}\n  return auth(req,res,next);\n}, (req,res) => {
+app.post('/api/attachments', (req,res,next) => {
+  const bearer=String(req.headers.authorization||'');
+  if(bearer.startsWith('Bearer ')){const user=consumeQrUploadTicket(req);if(!user)return res.status(401).json({error:'مجوز موقت QR نامعتبر، منقضی یا مصرف‌شده است.'});req.user=safeUser(user);return next();}
+  return auth(req,res,next);
+}, (req,res) => {
   if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'بارگذاری پیوست برای این نقش مجاز نیست.'});
   express.raw({type:()=>true,limit:'8mb'})(req,res,error=>{
     if(error)return res.status(error.status===413?413:400).json({error:'فایل پیوست نامعتبر یا بزرگ‌تر از ۸ مگابایت است.'});
