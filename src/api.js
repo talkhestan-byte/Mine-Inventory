@@ -37,6 +37,7 @@ export const api = {
   stockBalances: filters => request('/stock-ledger/balances' + (filters ? '?' + new URLSearchParams(filters) : '')),
   stockMovements: filters => request('/stock-ledger/movements' + (filters ? '?' + new URLSearchParams(filters) : '')),
   postStockTransaction: data => request('/stock-ledger/transactions', { method:'POST', body:JSON.stringify(data) }),
+  approveStocktakeNoVariance: (id,data) => request('/stocktake/'+encodeURIComponent(id)+'/approve-no-variance', {method:'POST',body:JSON.stringify(data)}),
   suppliers: () => request('/procurement/suppliers'),
   createSupplier: data => request('/procurement/suppliers', {method:'POST',body:JSON.stringify(data)}),
   purchaseOrders: () => request('/procurement/orders'),
