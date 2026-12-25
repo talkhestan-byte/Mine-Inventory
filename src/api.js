@@ -62,5 +62,12 @@ export const api = {
   backups: () => request('/backups'),
   createBackup: () => request('/backups', {method:'POST',body:'{}'}),
   downloadBackup: filename => { window.location.href = API_BASE + '/backups/' + encodeURIComponent(filename); },
+  accountingAccounts: () => request('/accounting/accounts'),
+  accountingDocuments: () => request('/accounting/documents'),
+  accountingCreate: data => request('/accounting/documents',{method:'POST',body:JSON.stringify(data)}),
+  accountingApprove: id => request('/accounting/documents/'+encodeURIComponent(id)+'/approve',{method:'POST',body:'{}'}),
+  accountingMarkExported: id => request('/accounting/documents/'+encodeURIComponent(id)+'/exported',{method:'POST',body:'{}'}),
+  accountingOpening: () => request('/accounting/opening'),
+  accountingCreateOpening: data => request('/accounting/opening',{method:'POST',body:JSON.stringify(data)}),
   audit: () => request('/audit')
 };
