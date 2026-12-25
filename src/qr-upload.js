@@ -3,7 +3,7 @@ import { api } from './api.js';
 const BRIDGE_URL=(import.meta.env.VITE_QR_BRIDGE_URL||'http://192.168.50.1:8787').replace(/\/$/,'');
 let activePoll=null;
 function esc(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
-export async function openQrUpload({title='بارگذاری تصویر و مدرک',onComplete=()=>{}}={}){
+export async function openQrUpload({title='بارگذاری تصویر و مدرک',onComplete=()=>{},onBarcode=()=>{}}={}){
  if(activePoll)clearInterval(activePoll);
  document.querySelector('#qr-upload-layer')?.remove();
  const layer=document.createElement('div');layer.id='qr-upload-layer';
@@ -18,13 +18,15 @@ export async function openQrUpload({title='بارگذاری تصویر و مدر
   const session=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(session.error||'ارتباط با واسط Wi-Fi برقرار نشد.');
   layer.querySelector('#qr-upload-content').innerHTML='<img alt="QR بارگذاری" src="'+session.qr+'" style="width:260px;max-width:100%;height:auto"><div style="font-size:11px;direction:ltr;word-break:break-all">'+esc(session.mobileUrl)+'</div>';
-  const seen=new Set();
+  const seen=new Set(),seenBarcodes=new Set();
   activePoll=setInterval(async()=>{
    try{
     const r=await fetch(BRIDGE_URL+'/api/session/'+encodeURIComponent(session.id)+'/status');
     const data=await r.json();if(!r.ok)throw new Error(data.error||'جلسه QR پایان یافت.');
     const fresh=(data.uploads||[]).filter(item=>!seen.has(item.id));
     if(fresh.length){fresh.forEach(item=>seen.add(item.id));await onComplete(fresh);layer.querySelector('#qr-upload-status').textContent=seen.size+' فایل با موفقیت به سرور منتقل شد.';}
+    const newCodes=(data.barcodes||[]).filter(item=>!seenBarcodes.has(item.id));
+    if(newCodes.length){newCodes.forEach(item=>seenBarcodes.add(item.id));await onBarcode(newCodes);layer.querySelector('#qr-upload-status').textContent='کد بارکد دریافت شد: '+newCodes.at(-1).value;}
     if(Date.now()>=Date.parse(session.expiresAt)){clearInterval(activePoll);activePoll=null;layer.querySelector('#qr-upload-status').textContent='مهلت QR پایان یافت.';}
    }catch(error){clearInterval(activePoll);activePoll=null;layer.querySelector('#qr-upload-status').textContent=error.message;}
   },1800);
