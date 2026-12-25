@@ -329,6 +329,12 @@ document.addEventListener('click',event=>{
   const urls=uploads.map(item=>item.url);
   if(kind==='inventory'){window.__invImages=window.__invImages||[];window.__invImages.push(...urls);const preview=document.querySelector('#inv-image-preview');if(preview)for(const url of urls){const img=document.createElement('img');img.src=url;img.style='width:100px;height:75px;object-fit:cover;margin:5px;border:1px solid #ccc';preview.appendChild(img);}}
   else {window.__reqImages=window.__reqImages||[];window.__reqImages.push(...urls);const preview=document.querySelector('#req-image-preview');if(preview)for(const url of urls){const img=document.createElement('img');img.src=url;img.style='width:90px;height:70px;object-fit:cover;margin:5px';preview.appendChild(img);}}
+ },onBarcode:codes=>{
+  const code=String(codes.at(-1)?.value||'').trim();
+  const selector=kind==='inventory'?'#inv-item':'#req-item';
+  const field=document.querySelector(selector);
+  if(!field||![...field.options].some(option=>option.value===code)){alert('بارکد '+code+' دریافت شد، اما کالایی با این کد در فهرست کالاها پیدا نشد. کد کالا را در فهرست بررسی کنید.');return;}
+  field.value=code;field.dispatchEvent(new Event('change',{bubbles:true}));
  }});
 });
 document.addEventListener('change',async event=>{if(event.target.id==='inv-images'){window.__invImages=[];const preview=document.querySelector('#inv-image-preview');if(preview)preview.innerHTML='';for(const file of [...(event.target.files||[])]){try{const saved=await api.uploadAttachment(file);window.__invImages.push(saved.url);if(preview){const img=document.createElement('img');img.src=saved.url;img.style='width:100px;height:75px;object-fit:cover;margin:5px;border:1px solid #ccc';preview.appendChild(img);}}catch(error){alert(error.message);}}}});
