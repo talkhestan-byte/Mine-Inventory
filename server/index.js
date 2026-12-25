@@ -760,7 +760,7 @@ app.get('/api/procurement/orders/:id',auth,permit('procurement','read'),(req,res
   res.json(order);
 });
 app.post('/api/procurement/orders',auth,permit('procurement','create'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت سفارش خرید برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'ثبت سفارش خرید فقط توسط انباردار مجاز است.'});
   const warehouse=String(req.body?.warehouse||'');
   if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده برای سفارش خرید دسترسی ندارید.'});
   const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
@@ -775,7 +775,7 @@ app.post('/api/procurement/orders/:id/approve',auth,permit('procurement','approv
   catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 app.post('/api/procurement/orders/:id/receive',auth,permit('procurement','update'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت رسید خرید برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'ثبت رسید خرید فقط توسط انباردار مجاز است.'});
   const order=getPurchaseOrder(db,String(req.params.id));
   if(!order)return res.status(404).json({error:'سفارش خرید پیدا نشد.'});
   if(!canUseWarehouse(req.user,order.warehouse))return res.status(403).json({error:'به انبار این سفارش دسترسی ندارید.'});
@@ -797,7 +797,7 @@ app.get('/api/repairs',auth,permit('repairs','read'),(req,res)=>{
   res.json(listRepairOrders(db,warehouses));
 });
 app.post('/api/repairs',auth,permit('repairs','create'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت درخواست تعمیرات برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'ثبت درخواست تعمیرات فقط توسط انباردار مجاز است.'});
   const warehouse=String(req.body?.warehouse||'');
   if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده برای تعمیرات دسترسی ندارید.'});
   const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
@@ -812,7 +812,7 @@ app.post('/api/repairs/:id/approve',auth,permit('repairs','approve'),(req,res)=>
   catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 app.post('/api/repairs/:id/dispatch',auth,permit('repairs','update'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ارسال کالا برای تعمیر برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'ارسال کالا برای تعمیر فقط توسط انباردار مجاز است.'});
   const current=getRepairOrder(db,String(req.params.id));
   if(!current)return res.status(404).json({error:'درخواست تعمیرات پیدا نشد.'});
   if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این درخواست تعمیرات دسترسی ندارید.'});
@@ -827,7 +827,7 @@ app.post('/api/repairs/:id/dispatch',auth,permit('repairs','update'),(req,res)=>
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 app.post('/api/repairs/:id/receive',auth,permit('repairs','update'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'دریافت کالای تعمیرشده برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'دریافت کالای تعمیرشده فقط توسط انباردار مجاز است.'});
   const current=getRepairOrder(db,String(req.params.id));
   if(!current)return res.status(404).json({error:'درخواست تعمیرات پیدا نشد.'});
   if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این درخواست تعمیرات دسترسی ندارید.'});
@@ -849,7 +849,7 @@ app.get('/api/stock-reservations',auth,permit('procurement','read'),(req,res)=>{
   res.json(listStockReservations(db,warehouses));
 });
 app.post('/api/stock-reservations',auth,permit('procurement','create'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'رزرو موجودی برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'رزرو موجودی فقط توسط انباردار مجاز است.'});
   const warehouse=String(req.body?.warehouse||'');
   if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده دسترسی ندارید.'});
   const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
@@ -859,7 +859,7 @@ app.post('/api/stock-reservations',auth,permit('procurement','create'),(req,res)
   catch(error){if(String(error.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'برای این سند و کالا قبلاً رزرو فعال ثبت شده است.'});if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 app.post('/api/stock-reservations/:id/release',auth,permit('procurement','update'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'آزادسازی رزرو برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'آزادسازی رزرو فقط توسط انباردار مجاز است.'});
   const current=db.prepare('SELECT * FROM stock_reservations WHERE id=?').get(String(req.params.id));
   if(!current)return res.status(404).json({error:'رزرو موجودی پیدا نشد.'});
   if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این رزرو دسترسی ندارید.'});
@@ -874,7 +874,7 @@ app.get('/api/stock-returns',auth,permit('procurement','read'),(req,res)=>{
   res.json(listStockReturns(db,warehouses));
 });
 app.post('/api/stock-returns',auth,permit('procurement','create'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت برگشت کالا برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'ثبت برگشت کالا فقط توسط انباردار مجاز است.'});
   const warehouse=String(req.body?.warehouse||'');
   if(!canUseWarehouse(req.user,warehouse))return res.status(403).json({error:'به انبار انتخاب‌شده دسترسی ندارید.'});
   const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
@@ -888,7 +888,7 @@ app.post('/api/stock-returns/:id/approve',auth,permit('procurement','approve'),(
   catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 app.post('/api/stock-returns/:id/post',auth,permit('procurement','update'),(req,res)=>{
-  if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'ثبت نهایی برگشت کالا برای این نقش مجاز نیست.'});
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'ثبت نهایی برگشت کالا فقط توسط انباردار مجاز است.'});
   const current=getStockReturn(db,String(req.params.id));
   if(!current)return res.status(404).json({error:'سند برگشت کالا پیدا نشد.'});
   if(!canUseWarehouse(req.user,current.warehouse))return res.status(403).json({error:'به انبار این برگشت کالا دسترسی ندارید.'});
