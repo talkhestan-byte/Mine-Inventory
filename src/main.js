@@ -504,12 +504,13 @@ document.addEventListener('click',event=>{
       const delta=Number(line.actual)-current;
       if(Math.abs(delta)>0.0000001)lines.push({itemCode:line.itemCode,itemName:line.name,unit:line.unit,warehouse:session.store,direction:delta>0?'IN':'OUT',quantity:Math.abs(delta),note:'انبارگردانی '+session.no});
      }
-     if(lines.length){const commandResult=await api.postStockTransaction({sourceType:'stocktake',sourceId:session.id,documentNo:session.no,date:session.date,note:'تأیید '+approver+'؛ علت: '+reason,lines,completion:{approver,reason}});acceptStockCommandResult(commandResult);}
-     if(lines.length)await applyLedgerBalances(lines);
+     if(!lines.length)continue;
+     const commandResult=await api.postStockTransaction({sourceType:'stocktake',sourceId:session.id,documentNo:session.no,date:session.date,note:'تأیید '+approver+'؛ علت: '+reason,lines,completion:{approver,reason}});
+     acceptStockCommandResult(commandResult);
+     await applyLedgerBalances(lines);
      for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){line.applied=true;line.approvedBy=approver;line.approvalReason=reason;line.appliedAt=new Date().toISOString();}
      session.approver=approver;session.approvalReason=reason;session.status='اصلاح‌شده';
     }
-    await persistCentralSnapshot();
    }catch(error){alert('ثبت اصلاح انبارگردانی در دفتر گردش انجام نشد: '+error.message);return;}
   }else{
    for(const session of sessions)for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){const item=masterState.items.find(i=>i.code===line.itemCode);item.stockByStore=item.stockByStore||{};item.stockByStore[session.store]=line.actual;line.applied=true;line.approvedBy=approver;line.approvalReason=reason;line.appliedAt=new Date().toISOString();session.approver=approver;session.approvalReason=reason;session.status='اصلاح‌شده';}
