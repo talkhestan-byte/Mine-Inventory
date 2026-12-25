@@ -122,7 +122,7 @@ export function registerAccountingRoutes(app,{db,auth,audit}) {
   app.get('/api/accounting/summary',auth,(req,res)=>{
     if(!role(req,res))return;
     const rows=db.prepare(`SELECT a.code,a.title,a.category,
-      COALESCE(SUM(l.debit),0) AS debit,COALESCE(SUM(l.credit),0) AS credit
+      COALESCE(SUM(CASE WHEN d.id IS NOT NULL THEN l.debit ELSE 0 END),0) AS debit,COALESCE(SUM(CASE WHEN d.id IS NOT NULL THEN l.credit ELSE 0 END),0) AS credit
       FROM finance_accounts a LEFT JOIN finance_document_lines l ON l.account_code=a.code
       LEFT JOIN finance_documents d ON d.id=l.document_id AND d.status IN ('approved','exported')
       WHERE a.active=1 GROUP BY a.code,a.title,a.category ORDER BY a.code`).all();
