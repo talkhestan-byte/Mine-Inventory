@@ -100,7 +100,7 @@
   height:100%!important;
   object-fit:contain!important;
   object-position:center center!important;
-  transform:scaleX(2)!important;
+  transform:scaleX(1.6)!important;
   transform-origin:center center!important;
 }
 .topbar .header-meta,.topbar .profile{
