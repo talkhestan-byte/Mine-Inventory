@@ -173,6 +173,30 @@ function validateStockDocumentWrite(req,res,next){
   if(!incoming||typeof incoming!=='object')return res.status(400).json({error:'ساختار اطلاعات اصلی سامانه نامعتبر است.'});
   const currentRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
   const current=currentRow?JSON.parse(currentRow.data_json).snapshot||{}:{};
+  if(req.user.role==='manager'&&currentRow){
+    const sameExcept=(next,old,mutable)=>{
+      if(!next||!old||typeof next!=='object'||typeof old!=='object')return false;
+      const a={...next},b={...old};for(const key of mutable){delete a[key];delete b[key];}
+      return sameJson(a,b);
+    };
+    for(const key of ['masterState','inventorySettings','machineState','fuelOilState','stocktakeState'])
+      if(!sameJson(incoming[key],current[key]))return res.status(403).json({error:'مدیر معدن از مسیر مخزن عمومی اجازه تغییر مستقیم اطلاعات پایه، مصرف یا شمارش انبار را ندارد؛ از عملیات اختصاصی استفاده کنید.'});
+    const checkManagerRows=(nextRows,oldRows,label,mutable)=>{
+      const next=Array.isArray(nextRows)?nextRows:[],old=Array.isArray(oldRows)?oldRows:[];
+      if(next.length!==old.length)return label;
+      const oldById=new Map(old.map(row=>[String(row.id),row]));
+      for(const row of next){const prior=oldById.get(String(row.id));if(!prior||!sameExcept(row,prior,mutable))return label;}
+      return '';
+    };
+    let blocked=checkManagerRows(incoming.stockRequestState,current.stockRequestState,'درخواست کالا',['status','reviewNote','history']);
+    if(blocked)return res.status(403).json({error:'مدیر فقط مجاز به تصمیم‌گیری و درج نظر روی درخواست‌های موجود است؛ ایجاد، حذف یا تغییر مشخصات درخواست از این مسیر مجاز نیست.'});
+    for(const [type,label] of [['receipt','رسید'],['issue','حواله']]){
+      blocked=checkManagerRows(incoming.inventoryDocState?.[type],current.inventoryDocState?.[type],'سند '+label,['status','history']);
+      if(blocked)return res.status(403).json({error:'مدیر فقط مجاز به تأیید وضعیت اسناد موجود است؛ ایجاد، حذف یا تغییر اقلام سند از این مسیر مجاز نیست.'});
+    }
+    blocked=checkManagerRows(incoming.transferState?.records,current.transferState?.records,'انتقال',['status','history']);
+    if(blocked)return res.status(403).json({error:'مدیر فقط مجاز به تصمیم‌گیری روی انتقال‌های موجود است؛ ایجاد، حذف یا تغییر اقلام انتقال از این مسیر مجاز نیست.'});
+  }
   const groups=[
     ['receipt','receipt',incoming?.inventoryDocState?.receipt,current?.inventoryDocState?.receipt],
     ['issue','issue',incoming?.inventoryDocState?.issue,current?.inventoryDocState?.issue],
