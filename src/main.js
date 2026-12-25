@@ -709,7 +709,7 @@ document.addEventListener('change',event=>{
  }
 },true);
 const authStyle = document.createElement('style');
-authStyle.textContent = ".central-auth{position:fixed;inset:0;z-index:99999;background:#10251fd9;display:grid;place-items:center;padding:18px;direction:rtl}.central-auth-card{width:min(420px,100%);background:#fff;border:1px solid #c7ad68;border-radius:14px;padding:24px;box-shadow:0 20px 70px #0006;color:#23372e}.central-auth-card h2{margin:0 0 8px;color:#174b3b;font-size:20px}.central-auth-card p{color:#66766d;font-size:12px;line-height:1.9}.central-auth-card label{display:block;font-size:12px;margin:12px 0 5px}.central-auth-card input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #cbd5cc;border-radius:7px;font:inherit}.central-auth-card button{width:100%;margin-top:16px;padding:12px;border:1px solid #b89a50;border-radius:7px;background:linear-gradient(#1b604d,#0c3e31);color:white;font:inherit;cursor:pointer}.central-auth-error{color:#a52c2c!important;min-height:20px}.central-auth-user{position:fixed;z-index:1000;left:14px;top:14px;background:#174b3b;color:white;padding:7px 10px;border-radius:7px;font-size:11px;direction:rtl}";
+authStyle.textContent = ".central-auth{position:fixed;inset:0;z-index:99999;background:#10251fd9;display:grid;place-items:center;padding:18px;direction:rtl}.central-auth-card{width:min(420px,100%);background:#fff;border:1px solid #c7ad68;border-radius:14px;padding:24px;box-shadow:0 20px 70px #0006;color:#23372e}.central-auth-card h2{margin:0 0 8px;color:#174b3b;font-size:20px}.central-auth-card p{color:#66766d;font-size:12px;line-height:1.9}.central-auth-card label{display:block;font-size:12px;margin:12px 0 5px}.central-auth-card input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #cbd5cc;border-radius:7px;font:inherit}.central-auth-card button{width:100%;margin-top:16px;padding:12px;border:1px solid #b89a50;border-radius:7px;background:linear-gradient(#1b604d,#0c3e31);color:white;font:inherit;cursor:pointer}.central-auth-error{color:#a52c2c!important;min-height:20px}";
 document.head.appendChild(authStyle);
 function showCentralLogin(message='') {
   document.querySelector('.central-auth')?.remove();
@@ -722,7 +722,7 @@ function showCentralLogin(message='') {
       const result=await api.login(layer.querySelector('#central-username').value.trim(),layer.querySelector('#central-password').value);
       centralSession=result.user;centralPermissions=result.permissions||{};
       await loadCentralUsers();await loadCentralPermissions();await loadCentralSnapshot();
-      layer.remove();showCentralSession();refreshNotifications();
+      layer.remove();refreshNotifications();
       if(result.user.mustChangePassword) showPasswordChange(true);
     } catch(error) {
       layer.querySelector('.central-auth-error').textContent=error.message;
@@ -732,12 +732,7 @@ function showCentralLogin(message='') {
   document.body.appendChild(layer);
   layer.querySelector('input')?.focus();
 }
-function showCentralSession() {
-  document.querySelector('.central-auth-user')?.remove();
-  const tag=document.createElement('div');tag.className='central-auth-user';
-  tag.textContent=(centralSession?.fullName||centralSession?.username||'کاربر')+' | '+(centralSession?.role==='manager'?'مدیر معدن':centralSession?.role==='accountant'?'حسابدار':'انباردار');
-  document.body.appendChild(tag);
-}
+
 function showPasswordChange(required=false) {
   const layer=document.createElement('div');layer.className='central-auth';
   layer.innerHTML='<form class="central-auth-card"><h2>تغییر رمز عبور</h2><p>برای ادامه کار، رمز جدید با حداقل ۱۲ نویسه تعیین کنید.</p><label>رمز فعلی</label><input name="current" type="password" required autocomplete="current-password"><label>رمز جدید</label><input name="next" type="password" minlength="12" required autocomplete="new-password"><p class="central-auth-error"></p><button type="submit">ثبت رمز جدید</button>'+(required?'':'<button type="button" class="central-cancel">انصراف</button>')+'</form>';
