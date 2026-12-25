@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { initializeAccounting, registerAccountingRoutes } from './accounting.js';
 import { initializeStockLedger, migrateSnapshotOpeningBalances, createStockTransaction, getStockBalances, listStockMovements, getStockValuation } from './stock-ledger.js';
 import { migrateLegacyStockDocuments } from './document-store.js';
 import { validateSnapshotStockBalances } from './stock-snapshot-guard.js';
@@ -17,7 +18,7 @@ import { validateStockDocumentTransitions } from './stock-document-guard.js';
 import { collectWorkflowTransitions } from './workflow-audit.js';
 import { listWorkflowEvents } from './workflow-access.js';
 import { defaultRolePermissions, normalizeRolePermissions } from './role-policy.js';
-import { isValidJalaliDate } from './date-validation.js';
+import { isValidJalaliDate, normalizeJalaliDate } from './date-validation.js';
 import { createDatabaseBackup, listDatabaseBackups } from './backup-manager.js';
 import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.js';
 import { applyStockCommandToSnapshot } from './stock-command.js';
@@ -107,6 +108,7 @@ CREATE INDEX IF NOT EXISTS idx_user_warehouse_access_warehouse ON user_warehouse
 `);
 
 initializeStockLedger(db);
+initializeAccounting(db);
 
 const recordColumns = db.prepare("PRAGMA table_info(records)").all().map(column => column.name);
 if (!recordColumns.includes('version')) db.exec('ALTER TABLE records ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
@@ -320,6 +322,7 @@ function audit(user, action, module, recordId = null, details = '') {
   db.prepare('INSERT INTO audit_logs(user_id,username,action,module,record_id,details) VALUES(?,?,?,?,?,?)')
     .run(user?.id ?? null, user?.username ?? 'system', action, module, recordId, String(details).slice(0, 1000));
 }
+registerAccountingRoutes(app,{db,auth,audit,isValidJalaliDate,normalizeJalaliDate});
 function safeUser(row) {
   return { id: row.id, username: row.username, fullName: row.full_name, phone: row.phone, role: row.role,
     active: Boolean(row.active), mustChangePassword: Boolean(row.must_change_password) };
@@ -499,6 +502,35 @@ app.put('/api/users/:id/warehouses', auth, (req,res) => {
   save();
   audit(req.user,'assign_warehouses','users',String(id),warehouses.join(' | '));
   res.json({userId:id,warehouses:assignedWarehouses(id)});
+});
+
+
+function accountingCsvCell(value){
+  const text=String(value??'').replace(/\\r?\\n/g,' ');
+  return '"'+text.replace(/"/g,'""')+'"';
+}
+app.get('/api/accounting/export.csv', auth, (req,res) => {
+  if(!['manager','accountant'].includes(req.user.role))return res.status(403).json({error:'خروجی حسابداری فقط در اختیار مدیر و حسابدار است.'});
+  const from=String(req.query.from||'').trim(),to=String(req.query.to||'').trim();
+  if((from&&!isValidJalaliDate(from))||(to&&!isValidJalaliDate(to)))return res.status(400).json({error:'بازه تاریخ باید شمسی و با قالب سال/ماه/روز باشد.'});
+  const row=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
+  const snapshot=row?JSON.parse(row.data_json).snapshot||{}:{};
+  const rows=[['نوع اطلاعات','شماره سند','تاریخ شمسی','طرف حساب/شرح','کد کالا','نام کالا','انبار','مقدار','واحد','مبلغ ریال','وضعیت','شناسه داخلی']];
+  const add=(kind,items,mapper)=>{for(const item of Array.isArray(items)?items:[]){
+    const date=String(item.date||item.jalaliDate||'');
+    if(from&&date&&date<from)continue;if(to&&date&&date>to)continue;
+    rows.push(mapper(item));
+  }};
+  add('رسید انبار',snapshot.inventoryDocState?.receipt,item=>['رسید انبار',item.no||item.number,item.date,item.supplier||item.party||item.title,item.itemCode||'',item.itemName||item.name||'',item.store||item.warehouse||'',item.qty??item.quantity??'',item.unit||'',item.totalAmount??item.amount??'',item.status||'',item.id||'']);
+  add('حواله انبار',snapshot.inventoryDocState?.issue,item=>['حواله انبار',item.no||item.number,item.date,item.receiver||item.party||item.title,item.itemCode||'',item.itemName||item.name||'',item.store||item.warehouse||'',item.qty??item.quantity??'',item.unit||'',item.totalAmount??item.amount??'',item.status||'',item.id||'']);
+  add('مصرف قطعه ماشین‌آلات',snapshot.machineState?.usage,item=>['مصرف قطعه ماشین‌آلات',item.no||item.number,item.date,item.machineName||item.machine||item.description,item.itemCode||item.code||'',item.itemName||item.name||'',item.store||item.warehouse||'',item.qty??item.quantity??'',item.unit||'',item.amount??'',item.status||'ثبت‌شده',item.id||'']);
+  add('تحویل سوخت و روغن',snapshot.fuelOilState?.records,item=>['تحویل سوخت و روغن',item.no||item.number,item.date,item.machineName||item.receiver||item.person,item.itemCode||'',item.itemName||item.product||item.type||'',item.store||item.warehouse||'',item.qty??item.quantity??'',item.unit||'',item.amount??'',item.status||'ثبت‌شده',item.id||'']);
+  add('انبارگردانی',snapshot.stocktakeState?.sessions,item=>['انبارگردانی',item.no||item.number,item.date,item.store||item.warehouse,'','','', (item.lines||[]).length,'قلم', '',item.status||'',item.id||'']);
+  const csv='\\uFEFF'+rows.map(line=>line.map(accountingCsvCell).join(',')).join('\\r\\n');
+  audit(req.user,'export_accounting_csv','accounting-export',null,JSON.stringify({from,to,rowCount:rows.length-1}));
+  res.setHeader('Content-Type','text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition','attachment; filename="mine-inventory-sepidar-export.csv"');
+  res.send(csv);
 });
 
 app.get('/api/data/:module', auth, (req, res, next) => {
@@ -894,6 +926,7 @@ app.post('/api/stock-returns/:id/post',auth,permit('procurement','update'),(req,
 });
 
 const attachmentDir = path.join(dataDir,'attachments');
+fs.mkdirSync(attachmentDir, { recursive: true });
 const attachmentTypes = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
 app.post('/api/attachments', auth, (req,res) => {
   if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'بارگذاری پیوست برای این نقش مجاز نیست.'});
@@ -944,7 +977,7 @@ app.get('/api/backups', auth, (req,res) => {
 app.post('/api/backups', auth, async (req,res) => {
   if(req.user.role!=='manager')return res.status(403).json({error:'فقط مدیر معدن می‌تواند پشتیبان تهیه کند.'});
   try {
-    const backup=await createDatabaseBackup(db,backupDir,{keep:14,attachmentsDir});
+    const backup=await createDatabaseBackup(db,backupDir,{keep:14,attachmentDir});
     audit(req.user,'create_backup','settings',backup.filename, String(backup.size));
     res.status(201).json(backup);
   } catch(error) {
@@ -1016,7 +1049,7 @@ app.listen(PORT,HOST,() => {
     if (backupRunning) return;
     backupRunning = true;
     try {
-      const result = await createDatabaseBackup(db, backupDir, { keep: 14, attachmentsDir });
+      const result = await createDatabaseBackup(db, backupDir, { keep: 14, attachmentDir });
       audit(null, 'automatic_backup', 'settings', result.filename, String(result.size));
       console.log('Automatic database backup created:', result.filename);
     } catch (error) {

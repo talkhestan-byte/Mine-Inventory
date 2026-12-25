@@ -51,7 +51,7 @@
 /* Balanced masthead: centered gold mountain artwork, metadata left, profile right. */
 .topbar{
   display:grid!important;
-  grid-template-columns:minmax(0,1fr) minmax(320px,44%) minmax(0,1fr)!important;
+  grid-template-columns:minmax(0,1fr) minmax(0,58%) minmax(0,1fr)!important;
   grid-template-areas:"meta brand profile"!important;
   align-items:center!important;
   gap:14px!important;
@@ -66,11 +66,11 @@
 .header-meta .bell{width:58px;height:58px;border:0;flex:none}
 .header-meta .bell i{right:7px;top:3px}
 .brand{grid-area:brand!important;margin:0!important;width:100%!important;height:104px!important;display:flex!important;align-items:center!important;justify-content:center!important;min-width:0!important}
-.brand img{width:100%;height:100%;object-fit:contain;object-position:center center;display:block}
+.brand img{width:100%;height:100%;object-fit:fill;object-position:center center;display:block;filter:none!important;image-rendering:auto}
 .profile{grid-area:profile;justify-self:end;width:auto;min-width:190px;height:68px;border-left:0;border-right:1px solid #6b5425;padding:0 16px 0 0;flex-direction:row-reverse;text-align:right}
 .profile>span{margin-right:0;margin-left:auto}
 @media(max-width:700px){
- .topbar{height:88px!important;padding:5px 8px!important;grid-template-columns:minmax(0,1fr) minmax(0,54%) minmax(0,1fr)!important;gap:3px!important}
+ .topbar{height:88px!important;padding:5px 8px!important;grid-template-columns:minmax(0,1fr) minmax(0,58%) minmax(0,1fr)!important;gap:3px!important}
  .brand{height:78px!important;width:100%!important}
  .brand img{height:76px!important}
  .profile{min-width:0;width:auto;height:56px;padding:0 4px 0 0;gap:5px}
@@ -85,3 +85,35 @@
  .header-meta .bell{display:grid!important;width:27px;height:42px;font-size:16px}
  .header-meta .bell i{font-size:8px;padding:2px 4px;right:0}
 }
+
+/* Refined high-contrast mine identity and accessible colored navigation */
+.sidebar{background:linear-gradient(180deg,#092b2b 0%,#103d36 55%,#082522 100%);border-left:1px solid #c99b38;box-shadow:inset 1px 0 rgba(255,255,255,.08)}
+.sidebar a{height:52px;gap:11px;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.075);transition:background .16s ease,color .16s ease,transform .16s ease}
+.sidebar a span{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.10);font-size:19px;line-height:1;filter:saturate(1.15)}
+.sidebar a:hover{background:rgba(231,190,83,.16);color:#ffe7a2}
+.sidebar a:hover span{background:rgba(231,190,83,.2);transform:translateX(-2px)}
+.sidebar a.selected{background:linear-gradient(100deg,#f0cf69,#c99b37);color:#18362e;font-weight:800;box-shadow:inset 4px 0 #fff0bd}
+.sidebar a.selected span{background:rgba(255,255,255,.38)}
+.brand img{width:100%;height:100%;object-fit:contain;object-position:center;image-rendering:auto}
+.topbar{grid-template-columns:minmax(0,1fr) minmax(430px,48%) minmax(0,1fr)!important}
+.brand{max-width:760px!important}
+@media(max-width:900px){.topbar{grid-template-columns:minmax(0,1fr) minmax(0,48%) minmax(0,1fr)!important}.brand{min-width:0!important}}
+@media(max-width:700px){.topbar{grid-template-columns:minmax(0,1fr) minmax(0,55%) minmax(0,1fr)!important}.brand{width:100%!important}}
+
+
+/* Refined Zarinsand visual identity: clear, wide masthead and vivid navigation symbols. */
+.topbar{min-height:112px;height:112px;padding-inline:24px;background:linear-gradient(110deg,#081b1d 0%,#102f2d 52%,#071719 100%);border-bottom:2px solid #c9a449}
+.brand{margin-inline:auto;min-width:0;justify-content:center;flex:1}
+.brand img{display:block;width:min(440px,42vw);height:104px;max-width:100%;object-fit:contain;object-position:center;image-rendering:auto;filter:drop-shadow(0 2px 7px #0009)}
+.sidebar a{transition:background .16s ease,color .16s ease}
+.sidebar a span{display:inline-grid;place-items:center;min-width:28px;height:28px;border-radius:8px;background:#ffffff12;color:#f2d17a;text-shadow:0 1px 3px #0008;font-size:19px}
+.sidebar a:nth-child(2) span{color:#69d5ef}.sidebar a:nth-child(3) span{color:#a9d77b}.sidebar a:nth-child(4) span{color:#72d7a2}.sidebar a:nth-child(5) span{color:#ff9b83}.sidebar a:nth-child(6) span{color:#83c6ff}.sidebar a:nth-child(7) span{color:#e9a8ff}.sidebar a:nth-child(8) span{color:#ffd36b}.sidebar a:nth-child(9) span{color:#9bc5ff}.sidebar a:nth-child(10) span{color:#8de0d1}.sidebar a:nth-child(11) span{color:#f3c76e}.sidebar a:nth-child(12) span{color:#c6a9ff}
+.sidebar a.selected span{background:#173f35;color:#ffe29a}
+@media(max-width:700px){.topbar{height:76px;min-height:76px;padding:0 8px}.brand img{width:min(220px,42vw);height:70px}}
+
+/* Mine accounting workspace */
+.nav-icon svg{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #0005)}
+.sidebar a .nav-icon{width:32px;height:32px;flex:0 0 32px;border:1px solid #ffffff20;background:linear-gradient(145deg,#ffffff22,#ffffff08);box-shadow:inset 0 1px #ffffff20,0 2px 4px #0003}
+.sidebar a:nth-child(1) .nav-icon{color:#ffd76b}.sidebar a:nth-child(2) .nav-icon{color:#68d8f1}.sidebar a:nth-child(3) .nav-icon{color:#a7df86}.sidebar a:nth-child(4) .nav-icon{color:#68e0ad}.sidebar a:nth-child(5) .nav-icon{color:#ff9b86}.sidebar a:nth-child(6) .nav-icon{color:#8ac8ff}.sidebar a:nth-child(7) .nav-icon{color:#d8a6ff}.sidebar a:nth-child(8) .nav-icon{color:#ffcf68}.sidebar a:nth-child(9) .nav-icon{color:#9fc4ff}.sidebar a:nth-child(10) .nav-icon{color:#78e1d4}.sidebar a:nth-child(11) .nav-icon{color:#f5c96b}.sidebar a:nth-child(12) .nav-icon{color:#c6a9ff}.sidebar a:nth-child(13) .nav-icon{color:#7ed9f5}.sidebar a:nth-child(14) .nav-icon{color:#e6d18b}.sidebar a:nth-child(15) .nav-icon{color:#ffae83}.sidebar a:nth-child(16) .nav-icon{color:#f6d16c}
+.sidebar a.selected .nav-icon{color:#fff7d5;background:#183f35;border-color:#fff6}
+.acc-wrap{direction:rtl;color:#23372f;padding:14px;min-width:0}.acc-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}.acc-head h2{margin:0;color:#174b3b;font-size:20px}.acc-head p{margin:5px 0;color:#738078;font-size:11px}.acc-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #d6dfd8;margin-bottom:12px;padding-bottom:8px}.acc-tabs button,.acc-btn{border:1px solid #cbd8cf;border-radius:7px;padding:9px 13px;background:linear-gradient(#fff,#eaf1eb);color:#20533f;font:600 11px Vazirmatn,Tahoma;cursor:pointer}.acc-tabs button.active,.acc-btn.primary{background:linear-gradient(135deg,#176c4b,#0d4936);border-color:#0d4936;color:#fff}.acc-panel{background:#fff;border:1px solid #d8e0da;border-radius:10px;padding:14px;margin:10px 0;box-shadow:0 3px 12px #163c2610;overflow:auto}.acc-panel h3{margin:0 0 12px;color:#174b3b;font-size:14px}.acc-panel p{line-height:2;color:#53645a}.acc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}.acc-grid label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:#53645a}.acc-grid .wide{grid-column:1/-1}.acc-grid input,.acc-grid select,.acc-line input,.acc-line select{min-width:0;height:36px;border:1px solid #cbd5ce;border-radius:6px;padding:0 9px;background:#fff;font:11px Vazirmatn,Tahoma;color:#243b31}.acc-line{display:grid;grid-template-columns:2fr 1fr 1fr 1.5fr;gap:7px;margin:8px 0}.acc-panel table{width:100%;border-collapse:collapse;min-width:600px}.acc-panel th,.acc-panel td{border:1px solid #e0e7e1;padding:8px;text-align:right;font-size:10px}.acc-panel th{background:#eaf1eb;color:#315b45}.acc-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.acc-cards article{background:linear-gradient(145deg,#fff,#edf4ee);border:1px solid #d7e3d9;border-radius:10px;padding:16px;text-align:center}.acc-cards b,.acc-cards span{display:block}.acc-cards b{font-size:23px;color:#176c4b}.acc-cards span{font-size:10px;color:#65756b;margin-top:5px}@media(max-width:700px){.acc-wrap{padding:7px}.acc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.acc-line{grid-template-columns:1fr 1fr}.acc-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.acc-tabs{overflow-x:auto;flex-wrap:nowrap}.acc-tabs button{white-space:nowrap}}
