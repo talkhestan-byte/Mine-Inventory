@@ -299,6 +299,12 @@ function validateAppStateWrite(req,res,next){
     if(item.status!==old.status){
       if(req.user.role!=='manager'||old.status!=='در انتظار بررسی'||!['تأیید شده','نیازمند اصلاح','رد شده'].includes(item.status))
         return res.status(403).json({error:'تغییر وضعیت درخواست فقط در مرحله و اختیار مجاز امکان‌پذیر است.'});
+      const author=oldHistory[0]?.user||'';
+      const actor=req.user.fullName||req.user.username;
+      if(item.status==='تأیید شده'&&[actor,req.user.username].includes(author))
+        return res.status(403).json({error:'ثبت‌کننده درخواست مجاز به تأیید درخواست خودش نیست.'});
+      if(item.status==='تأیید شده'&&!item.reviewNote?.trim())
+        return res.status(400).json({error:'ثبت نظر مدیر هنگام تأیید درخواست الزامی است.'});
     }
     if(item.reviewNote!==old.reviewNote&&req.user.role!=='manager')
       return res.status(403).json({error:'ثبت نظر بررسی فقط در اختیار مدیر معدن است.'});
@@ -308,8 +314,8 @@ function validateAppStateWrite(req,res,next){
         'در حال خرید توسط انباردار':['خرید انجام‌شده؛ در انتظار ثبت رسید انبار'],
         'ارجاع دستی به مسئول خرید':['خرید انجام‌شده؛ در انتظار ثبت رسید انبار']
       };
-      if(!['manager','storekeeper'].includes(req.user.role)||!(transitions[old.purchaseStatus]||[]).includes(item.purchaseStatus))
-        return res.status(403).json({error:'تغییر وضعیت تأمین کالا خارج از گردش مجاز است.'});
+      if(req.user.role!=='storekeeper'||old.status!=='تأیید شده'||!(transitions[old.purchaseStatus]||[]).includes(item.purchaseStatus))
+        return res.status(403).json({error:'شروع یا تکمیل خرید فقط توسط انباردار و پس از تأیید مدیر درخواست مجاز است.'});
     }
   }
   for(const old of current.stockRequestState||[]){
