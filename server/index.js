@@ -958,9 +958,38 @@ app.post('/api/stock-returns/:id/post',auth,permit('procurement','update'),(req,
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});throw error;}
 });
 
+const qrUploadTickets = new Map();
+const qrUploadTicketTtlMs = 10 * 60 * 1000;
+function issueQrUploadTicket(user) {
+  const now=Date.now();
+  for(const [key,value] of qrUploadTickets)if(value.expiresAt<=now||value.remaining<=0)qrUploadTickets.delete(key);
+  const jti=randomUUID(),expiresAt=now+qrUploadTicketTtlMs;
+  const token=jwt.sign({typ:'mine-inventory-mobile-upload',sub:String(user.id),role:'storekeeper',jti},process.env.JWT_SECRET,{expiresIn:'10m',issuer:'mine-inventory',audience:'attachment-upload'});
+  qrUploadTickets.set(jti,{userId:user.id,expiresAt,remaining:8});
+  return {token,expiresAt:new Date(expiresAt).toISOString(),maxFiles:8};
+}
+function consumeQrUploadTicket(req) {
+  const header=String(req.headers.authorization||'');
+  if(!header.startsWith('Bearer '))return null;
+  let payload;
+  try{payload=jwt.verify(header.slice(7),process.env.JWT_SECRET,{issuer:'mine-inventory',audience:'attachment-upload'});}catch{return null;}
+  if(payload.typ!=='mine-inventory-mobile-upload'||payload.role!=='storekeeper'||!payload.jti)return null;
+  const entry=qrUploadTickets.get(payload.jti);
+  if(!entry||entry.expiresAt<=Date.now()||entry.remaining<=0||String(entry.userId)!==String(payload.sub))return null;
+  entry.remaining-=1;
+  if(entry.remaining<=0)qrUploadTickets.delete(payload.jti);
+  return db.prepare("SELECT * FROM users WHERE id=? AND active=1 AND role='storekeeper'").get(entry.userId)||null;
+}
+app.post('/api/qr-upload-tickets',auth,(req,res)=>{
+  if(req.user.role!=='storekeeper')return res.status(403).json({error:'صدور مجوز بارگذاری QR فقط برای انباردار مجاز است.'});
+  const ticket=issueQrUploadTicket(req.user);
+  audit(req.user,'issue_qr_upload_ticket','attachments',null,'mobile upload ticket; maxFiles='+ticket.maxFiles);
+  res.status(201).json(ticket);
+});
+
 const attachmentDir = path.join(dataDir,'attachments');
 const attachmentTypes = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
-app.post('/api/attachments', auth, (req,res) => {
+app.post('/api/attachments', (req,res,next) => {\n  const bearer=String(req.headers.authorization||'');\n  if(bearer.startsWith('Bearer ')){const user=consumeQrUploadTicket(req);if(!user)return res.status(401).json({error:'مجوز موقت QR نامعتبر، منقضی یا مصرف‌شده است.'});req.user=safeUser(user);return next();}\n  return auth(req,res,next);\n}, (req,res) => {
   if(!['manager','storekeeper'].includes(req.user.role))return res.status(403).json({error:'بارگذاری پیوست برای این نقش مجاز نیست.'});
   express.raw({type:()=>true,limit:'8mb'})(req,res,error=>{
     if(error)return res.status(error.status===413?413:400).json({error:'فایل پیوست نامعتبر یا بزرگ‌تر از ۸ مگابایت است.'});
