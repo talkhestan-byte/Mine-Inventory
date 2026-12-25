@@ -497,6 +497,15 @@ document.addEventListener('click',event=>{
   if(centralServerMode){
    try{
     for(const session of sessions){
+     const pendingLines=session.lines.filter(l=>!l.applied&&l.actual!==null);
+     if(session.lines.length&&pendingLines.length===session.lines.length&&pendingLines.every(l=>Math.abs(Number(l.actual)-Number(l.book))<1e-7)){
+      const result=await api.approveStocktakeNoVariance(session.id,{approver,reason});
+      acceptStockCommandResult(result);
+      session.approver=approver;session.approvalReason=reason;session.approvedAt=result.approvedAt;session.status='تأیید شد بدون مغایرت';
+      session.history=Array.isArray(session.history)?session.history:[];
+      session.history.push({action:'تأیید شمارش بدون مغایرت',user:approver,time:result.approvedAt,details:reason});
+      continue;
+     }
      const balances=await api.stockBalances();
      const lines=[];
      for(const line of session.lines.filter(l=>!l.applied&&l.actual!==null)){
