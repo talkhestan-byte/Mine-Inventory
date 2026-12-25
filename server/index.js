@@ -612,6 +612,8 @@ app.post('/api/stock-ledger/transactions', auth, (req,res) => {
   if (!allowedSources.includes(req.body?.sourceType)) return res.status(400).json({error:'نوع گردش موجودی مجاز نیست.'});
   if (['opening_balance','reversal','stocktake'].includes(req.body.sourceType) && req.user.role !== 'manager')
     return res.status(403).json({error:'ثبت مانده افتتاحیه، سند اصلاحی و اعمال انبارگردانی فقط در اختیار مدیر معدن است.'});
+  if (['machine_usage','fuel_usage'].includes(req.body.sourceType) && req.user.role !== 'storekeeper')
+    return res.status(403).json({error:'ثبت مصرف قطعات، سوخت و روغن فقط در اختیار انباردار است.'});
   const masterRow=db.prepare("SELECT data_json FROM records WHERE module='app-state' AND id='singleton'").get();
   const masterSnapshot=masterRow?JSON.parse(masterRow.data_json).snapshot||{}:{};
   const masterItems=Array.isArray(masterSnapshot.masterState?.items)?masterSnapshot.masterState.items:[];
