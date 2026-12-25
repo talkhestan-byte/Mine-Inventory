@@ -105,7 +105,7 @@ export function registerAccountingRoutes(app,{db,auth,audit}) {
   });
   app.get('/api/accounting/opening',auth,(req,res)=>{if(!role(req,res))return;res.json(db.prepare('SELECT * FROM finance_opening_period ORDER BY fiscal_year').all());});
   app.post('/api/accounting/opening',auth,(req,res)=>{
-    if(!role(req,res,true))return;
+    if(req.user.role!=='manager')return res.status(403).json({error:'ثبت مانده افتتاحیه فقط در اختیار مدیر معدن است.'});
     const fiscalYear=clean(req.body?.fiscalYear,4),startDate=clean(req.body?.startDate,10),note=clean(req.body?.note,1000);
     if(!/^1405$/.test(fiscalYear)||!/^۱۴۰۵\/۰۱\/۰۱$/.test(startDate)&&!/^1405\/01\/01$/.test(startDate))return res.status(400).json({error:'دوره افتتاحیه باید از ۱۴۰۵/۰۱/۰۱ آغاز شود.'});
     const existing=db.prepare('SELECT id FROM finance_opening_period WHERE fiscal_year=?').get(fiscalYear);
@@ -118,6 +118,15 @@ export function registerAccountingRoutes(app,{db,auth,audit}) {
     const id=randomUUID(),number='OPEN-1405';
     const save=db.transaction(()=>{db.prepare('INSERT INTO finance_opening_period(id,fiscal_year,start_date,note,created_by) VALUES(?,?,?,?,?)').run(id,fiscalYear,startDate,note,req.user.id);db.prepare("INSERT INTO finance_documents(id,number,date,kind,description,status,created_by,approved_by,approved_at) VALUES(?,?,?,'opening',?,'approved',?,?,CURRENT_TIMESTAMP)").run(id,number,startDate,'مانده افتتاحیه سال ۱۴۰۵',req.user.id,req.user.id);const add=db.prepare('INSERT INTO finance_document_lines(id,document_id,line_no,account_code,description,debit,credit) VALUES(?,?,?,?,?,?,?)');normalized.forEach((l,i)=>add.run(randomUUID(),id,i+1,l.accountCode,l.description,l.debit,l.credit));audit(req.user,'opening_balance','accounting',id,note);});
     save();res.status(201).json(docById(id));
+  });
+  app.get('/api/accounting/summary',auth,(req,res)=>{
+    if(!role(req,res))return;
+    const rows=db.prepare(`SELECT a.code,a.title,a.category,
+      COALESCE(SUM(l.debit),0) AS debit,COALESCE(SUM(l.credit),0) AS credit
+      FROM finance_accounts a LEFT JOIN finance_document_lines l ON l.account_code=a.code
+      LEFT JOIN finance_documents d ON d.id=l.document_id AND d.status IN ('approved','exported')
+      WHERE a.active=1 GROUP BY a.code,a.title,a.category ORDER BY a.code`).all();
+    res.json(rows.map(x=>({...x,debit:Number(x.debit),credit:Number(x.credit),balance:Number(x.debit)-Number(x.credit)})));
   });
   app.get('/api/accounting/export.csv',auth,(req,res)=>{
     if(!role(req,res))return;
