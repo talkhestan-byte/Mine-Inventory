@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { normalizeJalaliDate, isValidJalaliDate } from './date-validation.js';
 
 const digits = value => String(value ?? '').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g,'').trim();
 const amount = value => Number(digits(value));
@@ -67,8 +68,8 @@ export function registerAccountingRoutes(app,{db,auth,audit}) {
   app.get('/api/accounting/documents',auth,(req,res)=>{if(!role(req,res))return;const rows=db.prepare('SELECT id FROM finance_documents ORDER BY date DESC,created_at DESC').all();res.json(rows.map(x=>docById(x.id)));});
   app.post('/api/accounting/documents',auth,(req,res)=>{
     if(!role(req,res,true))return;
-    const b=req.body||{},date=clean(b.date,10),kind=clean(b.kind,40),description=clean(b.description,1000),counterparty=clean(b.counterparty,200),reference=clean(b.reference,100),lines=b.lines;
-    if(!/^۱۴۰۵\/\d{2}\/\d{2}$/.test(date)&&!/^1405\/\d{2}\/\d{2}$/.test(date))return res.status(400).json({error:'تاریخ سند باید شمسی و از ابتدای سال ۱۴۰۵ باشد.'});
+    const b=req.body||{},date=normalizeJalaliDate(clean(b.date,10)),kind=clean(b.kind,40),description=clean(b.description,1000),counterparty=clean(b.counterparty,200),reference=clean(b.reference,100),lines=b.lines;
+    if(!isValidJalaliDate(date)||!date.startsWith('1405/'))return res.status(400).json({error:'تاریخ سند باید شمسی و از ابتدای سال ۱۴۰۵ باشد.'});
     if(!['opening','expense','income','receipt','payment','journal'].includes(kind)||!Array.isArray(lines)||lines.length<2||lines.length>100)return res.status(400).json({error:'نوع سند یا ردیف‌های آن معتبر نیست.'});
     const accounts=new Map(db.prepare('SELECT code,title FROM finance_accounts WHERE active=1').all().map(a=>[a.code,a.title]));
     const normalized=[];let debit=0,credit=0;
@@ -106,8 +107,8 @@ export function registerAccountingRoutes(app,{db,auth,audit}) {
   app.get('/api/accounting/opening',auth,(req,res)=>{if(!role(req,res))return;res.json(db.prepare('SELECT * FROM finance_opening_period ORDER BY fiscal_year').all());});
   app.post('/api/accounting/opening',auth,(req,res)=>{
     if(req.user.role!=='manager')return res.status(403).json({error:'ثبت مانده افتتاحیه فقط در اختیار مدیر معدن است.'});
-    const fiscalYear=clean(req.body?.fiscalYear,4),startDate=clean(req.body?.startDate,10),note=clean(req.body?.note,1000);
-    if(!/^1405$/.test(fiscalYear)||!/^۱۴۰۵\/۰۱\/۰۱$/.test(startDate)&&!/^1405\/01\/01$/.test(startDate))return res.status(400).json({error:'دوره افتتاحیه باید از ۱۴۰۵/۰۱/۰۱ آغاز شود.'});
+    const fiscalYear=clean(req.body?.fiscalYear,4),startDate=normalizeJalaliDate(clean(req.body?.startDate,10)),note=clean(req.body?.note,1000);
+    if(!/^1405$/.test(fiscalYear)||startDate!=='1405/01/01'||!isValidJalaliDate(startDate))return res.status(400).json({error:'دوره افتتاحیه باید از ۱۴۰۵/۰۱/۰۱ آغاز شود.'});
     const existing=db.prepare('SELECT id FROM finance_opening_period WHERE fiscal_year=?').get(fiscalYear);
     if(existing)return res.status(409).json({error:'مانده‌های افتتاحیه سال ۱۴۰۵ قبلاً ثبت شده‌اند.'});
     const lines=req.body?.lines;if(!Array.isArray(lines)||!lines.length)return res.status(400).json({error:'حداقل یک مانده افتتاحیه لازم است.'});
