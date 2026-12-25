@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateNoVarianceStocktake } from './stocktake-approval.js';
+const balances=[{itemCode:'P1',warehouse:'انبار قطعات',balance:5},{itemCode:'P2',warehouse:'انبار قطعات',balance:0}];
+const makeSession=()=>({status:'شمارش ثبت شده',store:'انبار قطعات',lines:[{itemCode:'P1',book:5,actual:5,applied:false},{itemCode:'P2',book:0,actual:0,applied:false}]});
+test('accepts a fully counted stocktake with no differences',()=>assert.deepEqual(validateNoVarianceStocktake(makeSession(),balances),{lineCount:2}));
+test('rejects incomplete counts',()=>{const s=makeSession();s.lines[1].actual=null;assert.throws(()=>validateNoVarianceStocktake(s,balances),{status:400});});
+test('rejects any actual difference',()=>{const s=makeSession();s.lines[0].actual=6;assert.throws(()=>validateNoVarianceStocktake(s,balances),/مغایرت/);});
+test('rejects ledger changes since count began',()=>{const s=makeSession();s.lines[0].book=4;assert.throws(()=>validateNoVarianceStocktake(s,balances),/تغییر موجودی/);});
+test('rejects duplicate item rows',()=>{const s=makeSession();s.lines[1].itemCode='P1';assert.throws(()=>validateNoVarianceStocktake(s,balances),/فهرست اقلام/);});
