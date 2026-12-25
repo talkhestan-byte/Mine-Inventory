@@ -92,3 +92,18 @@
 .topbar .brand img{width:200%!important;max-width:none!important;height:100%!important;object-fit:contain!important;object-position:center center!important}
 .topbar .header-meta,.topbar .profile{position:relative!important;z-index:2!important}
 @media(max-width:700px){.topbar .brand img{width:200%!important;height:76px!important}}
+
+/* Ensure the masthead image can actually grow beyond its grid cell.
+   flex-shrink was compressing the previous 200% width back to the cell width. */
+.topbar .brand{overflow:visible!important}
+.topbar .brand img{
+  flex:0 0 200%!important;
+  width:200%!important;
+  max-width:none!important;
+  height:100%!important;
+  object-fit:contain!important;
+  object-position:center center!important;
+}
+@media(max-width:700px){
+  .topbar .brand img{flex-basis:200%!important;width:200%!important;height:76px!important}
+}
