@@ -57,7 +57,7 @@ export const api = {
   createStockReturn: data => request('/stock-returns', {method:'POST',body:JSON.stringify(data)}),
   approveStockReturn: id => request('/stock-returns/'+encodeURIComponent(id)+'/approve', {method:'POST',body:'{}'}),
   postStockReturn: id => request('/stock-returns/'+encodeURIComponent(id)+'/post', {method:'POST',body:'{}'}),
-  uploadAttachment: file => fetch(API_BASE + '/attachments', {method:'POST',credentials:'same-origin',headers:{'Content-Type':file.type},body:file}).then(async response=>{const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'بارگذاری پیوست ناموفق بود.');return data;}),
+  createQrUploadTicket: () => request('/qr-upload-tickets',{method:'POST',body:'{}'}),\n  uploadAttachment: file => fetch(API_BASE + '/attachments', {method:'POST',credentials:'same-origin',headers:{'Content-Type':file.type},body:file}).then(async response=>{const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'بارگذاری پیوست ناموفق بود.');return data;}),
   workflowInbox: () => request('/workflow/inbox'),
   workflowEvents: () => request('/workflow/events?limit=500'),
   backups: () => request('/backups'),
