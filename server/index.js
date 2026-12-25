@@ -23,6 +23,7 @@ import { projectSnapshotForUser, mergeSnapshotForUser } from './warehouse-scope.
 import { applyStockCommandToSnapshot } from './stock-command.js';
 import { initializeWarehouseStore, syncWarehouseStore, loadWarehouseStore } from './warehouse-store.js';
 import { initializeRepairs, createRepairOrder, listRepairOrders, getRepairOrder, approveRepairOrder, dispatchRepairOrder, receiveRepairOrder } from './repairs.js';
+import { initializeAccounting, registerAccountingRoutes } from './accounting.js';
 import { initializeProcurement, createSupplier, listSuppliers, createPurchaseOrder, getPurchaseOrder, listPurchaseOrders, approvePurchaseOrder, receivePurchaseOrder, createStockReservation, closeStockReservation, listStockReservations, getReservedQuantity, validateUnreservedOutflow, consumeReservationsForSource, createStockReturn, getStockReturn, listStockReturns, approveStockReturn, postStockReturn } from './procurement.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -146,6 +147,7 @@ const initialWarehouseSnapshotRow=db.prepare("SELECT data_json FROM records WHER
 initializeWarehouseStore(db,initialWarehouseSnapshotRow?JSON.parse(initialWarehouseSnapshotRow.data_json).snapshot||{}:null);
 initializeProcurement(db);
 initializeRepairs(db);
+initializeAccounting(db);
 const allActions = ['read','create','update','delete','approve'];
 const policy = {
   manager: Object.fromEntries(modules.map(m => [m, allActions])),
@@ -361,6 +363,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'mine-inventory', database: 'connected' }));
+registerAccountingRoutes(app,{db,auth,audit});
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'تعداد تلاش‌های ورود بیش از حد است؛ کمی بعد دوباره تلاش کنید.' } });
 app.post('/api/auth/login', loginLimiter, (req, res) => {
